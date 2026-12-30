@@ -555,10 +555,21 @@ function Results({
           </div>
 
           <div className="relative mx-auto w-[min(72vw,19rem)] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:w-auto lg:self-center">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[50%_50%_1.5rem_1.5rem/40%_40%_1.5rem_1.5rem] shadow-[0_3rem_5rem_-2.5rem_oklch(0.06_0.03_150/0.95)]"
+            />
+            {/* The arch is cut with clip-path, not overflow and a radius: a
+                rounded overflow clip this large leaves a hairline scratch in
+                the picture where the curve meets the straight side. A clip
+                would also cut the shadow off, which is why that sits on the
+                span above. The name and the button lead to the same page, so
+                this one stays out of the tab order. */}
             <Link
               href={bestHref}
               aria-label={bestTr.name}
-              className="group relative block aspect-[4/5] overflow-hidden rounded-[50%_50%_1.5rem_1.5rem/40%_40%_1.5rem_1.5rem] bg-surface-sunken shadow-[0_3rem_5rem_-2.5rem_oklch(0.06_0.03_150/0.95)] lg:h-[min(64svh,38rem)]"
+              tabIndex={-1}
+              className="group relative block aspect-[4/5] bg-surface-sunken [clip-path:inset(0_round_50%_50%_1.5rem_1.5rem/40%_40%_1.5rem_1.5rem)] lg:h-[min(64svh,38rem)]"
             >
               <PlantImage
                 product={best.product}
@@ -627,7 +638,8 @@ function Results({
                   <Link
                     href={`/plants/${tr.slug}`}
                     aria-label={tr.name}
-                    className="group relative block aspect-[4/5] w-[34%] shrink-0 self-start overflow-hidden rounded-[50%_50%_1rem_1rem/40%_40%_1rem_1rem] bg-surface-sunken sm:w-44"
+                    tabIndex={-1}
+                    className="group relative block aspect-[4/5] w-[34%] shrink-0 self-start bg-surface-sunken [clip-path:inset(0_round_50%_50%_1rem_1rem/40%_40%_1rem_1rem)] sm:w-44"
                   >
                     <PlantImage
                       product={match.product}

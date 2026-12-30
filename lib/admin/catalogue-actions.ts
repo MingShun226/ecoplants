@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/data/revalidate";
 import { getSessionAdmin } from "@/lib/admin/session";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/admin/actions";
@@ -39,7 +40,7 @@ export async function setProductActive(productId: string, isActive: boolean): Pr
   // The storefront prerenders products, so a deactivation that does not
   // invalidate them leaves a buyable page for something we just pulled.
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -66,7 +67,7 @@ export async function updateProductFacts(
 
   if (error) return { ok: false, error: error.message };
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -122,7 +123,7 @@ export async function updateTranslation(
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -160,7 +161,7 @@ export async function updateAttributes(
 
   if (error) return { ok: false, error: error.message };
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -238,7 +239,7 @@ export async function updateVariant(
     return { ok: false, error: error.message };
   }
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -269,7 +270,7 @@ export async function adjustStock(
 
   revalidatePath("/admin/inventory");
   revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -284,7 +285,7 @@ export async function setReviewApproved(reviewId: string, approved: boolean): Pr
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/admin/reviews");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -297,7 +298,7 @@ export async function deleteReview(reviewId: string): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/admin/reviews");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -322,7 +323,7 @@ export async function updateCategoryTranslation(
 
   if (error) return { ok: false, error: error.message };
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -352,7 +353,7 @@ export async function reorderCategory(categoryId: string, direction: "up" | "dow
   if (second.error) return { ok: false, error: second.error.message };
 
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -397,7 +398,7 @@ export async function updateSettings(fields: {
   revalidatePath("/admin/settings");
   // Shipping rules and the WhatsApp number appear on nearly every storefront
   // page, so the whole tree has to go.
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -430,7 +431,7 @@ export async function setNewArrival(productId: string, days: number | null): Pro
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -488,7 +489,7 @@ export async function uploadCategoryImage(form: FormData): Promise<ActionResult>
   if (previous) await supabase.storage.from("product-images").remove([previous]);
 
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -513,7 +514,7 @@ export async function removeCategoryImage(categoryId: string): Promise<ActionRes
   if (path) await supabase.storage.from("product-images").remove([path]);
 
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -604,7 +605,7 @@ export async function createVariant(
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -654,7 +655,7 @@ export async function deleteVariant(variantId: string): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -734,7 +735,7 @@ export async function createCategory(
   }
 
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true, id };
 }
 
@@ -788,7 +789,7 @@ export async function deleteCategory(categoryId: string): Promise<ActionResult> 
   if (path) await supabase.storage.from("product-images").remove([path]);
 
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -952,7 +953,7 @@ export async function createProduct(
   if (attributes.error) return rollback(attributes.error.message);
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true, ref: product.ref };
 }
 
@@ -1019,6 +1020,6 @@ export async function deleteProduct(productId: string): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }

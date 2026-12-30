@@ -1,6 +1,7 @@
 import { cache } from "react";
 
 import type { Locale } from "@/i18n/routing";
+import { sharedRead } from "@/lib/data/cache";
 import { createPublicClient } from "@/lib/supabase/public";
 import { routing } from "@/i18n/routing";
 import type {
@@ -242,15 +243,19 @@ async function fetchProducts(): Promise<Product[]> {
 }
 
 /**
- * Deduped per render pass, not per process.
+ * Two layers, for two different jobs.
  *
- * The header, the hero and three sections of the home page all want the
- * catalogue; `cache` collapses that into one query. A module-level promise would
- * also do that — and would then pin stock levels for the lifetime of the server
- * process, so "only 3 left" would still say 3 long after they sold. React clears
- * this between requests, which is the behaviour stock needs.
+ * `cache` dedupes within one render: the header, the hero and three sections of
+ * the home page all want the catalogue, and that should be one lookup.
+ *
+ * `sharedRead` keeps the result between requests (lib/data/cache.ts). Stock is
+ * the reason that needs care — "only 3 left" must not still say 3 long after
+ * they sold — so it is not a module-level promise that lives as long as the
+ * server does. It is dropped the moment an order or the panel changes anything
+ * and refreshed in the background every minute regardless. Checkout never
+ * trusts it: `place_order` re-reads price and stock in Postgres.
  */
-export const getProducts = cache(fetchProducts);
+export const getProducts = cache(sharedRead("products", fetchProducts));
 
 export async function getProductBySlug(
   slug: string,
@@ -284,10 +289,14 @@ export async function getFeaturedProducts(limit = 8): Promise<Product[]> {
  */
 async function fetchCategories(locale: Locale): Promise<Category[]> {
   const supabase = createPublicClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("categories")
     .select("id, slug, kind, position, is_derived, category_translations ( locale, name )")
     .order("position");
+
+  // Thrown rather than swallowed here, so a failed read is never stored as an
+  // empty list. `getCategories` below is what turns it back into one.
+  if (error) throw new Error(`Failed to load categories: ${error.message}`);
 
   const rows = (data ?? []) as {
     id: string;
@@ -319,7 +328,17 @@ async function fetchCategories(locale: Locale): Promise<Category[]> {
   });
 }
 
-export const getCategories = cache(fetchCategories);
+const sharedCategories = sharedRead("categories", fetchCategories);
+
+export const getCategories = cache(async (locale: Locale): Promise<Category[]> => {
+  try {
+    return await sharedCategories(locale);
+  } catch {
+    // A shop with no category links is still a shop; a 500 on every page is
+    // not. The catalogue itself fails loudly — see `fetchProducts`.
+    return [];
+  }
+});
 
 export async function getCategory(slug: string, locale: Locale): Promise<Category | undefined> {
   return (await getCategories(locale)).find((c) => c.slug === slug);
@@ -337,17 +356,27 @@ export async function getCategory(slug: string, locale: Locale): Promise<Categor
  *
  * A category with no image is simply absent from the map; callers fall back.
  */
-async function fetchCategoryImages(): Promise<ReadonlyMap<string, string>> {
+async function fetchCategoryImages(): Promise<[slug: string, url: string][]> {
   const supabase = createPublicClient();
-  const { data } = await supabase.from("categories").select("slug, image_path");
+  const { data, error } = await supabase.from("categories").select("slug, image_path");
+  if (error) throw new Error(`Failed to load category images: ${error.message}`);
 
   const rows = (data ?? []) as { slug: string; image_path: string | null }[];
-  return new Map(
-    rows.filter((r) => r.image_path).map((r) => [r.slug, imageUrl(r.image_path as string)]),
-  );
+  return rows
+    .filter((r) => r.image_path)
+    .map((r) => [r.slug, imageUrl(r.image_path as string)]);
 }
 
-export const getCategoryImages = cache(fetchCategoryImages);
+// Pairs, not a Map: the shared cache stores JSON, and a Map does not survive it.
+const sharedCategoryImages = sharedRead("category-images", fetchCategoryImages);
+
+export const getCategoryImages = cache(async (): Promise<ReadonlyMap<string, string>> => {
+  try {
+    return new Map(await sharedCategoryImages());
+  } catch {
+    return new Map();
+  }
+});
 
 /**
  * `pet-safe` and `beginner` are attribute-derived collections rather than

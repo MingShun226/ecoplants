@@ -1,4 +1,7 @@
+import "server-only";
+
 import { cache } from "react";
+import { sharedRead } from "@/lib/data/cache";
 import { createPublicClient } from "@/lib/supabase/public";
 
 /**
@@ -60,17 +63,29 @@ async function fetchSettings(): Promise<ShopSettings> {
   const supabase = createPublicClient();
   const { data, error } = await supabase.from("shop_settings").select(SETTINGS_SELECT).maybeSingle();
 
-  // Deliberately does not throw. A settings row that cannot be read should
-  // degrade to the rules we shipped with, not take the whole shop down over a
-  // free-delivery threshold.
-  if (error || !data) return SETTINGS_FALLBACK;
-  return toSettings(data as SettingsRow);
+  // Thrown so a failed read is never kept as if it were the shop's settings;
+  // `getSettings` below is where it degrades.
+  if (error) throw new Error(`Failed to load shop settings: ${error.message}`);
+  return data ? toSettings(data as SettingsRow) : SETTINGS_FALLBACK;
 }
 
-/** Deduped per render pass, so a page that needs these in four places pays once. */
-export const getSettings = cache(fetchSettings);
+const sharedSettings = sharedRead("shop-settings", fetchSettings);
 
-/** wa.me wants E.164 without the plus, which is how the number is stored. */
-export function whatsappUrl(number: string, message: string): string {
-  return `https://wa.me/${number.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(message)}`;
-}
+/**
+ * Deduped per render pass and kept between requests (lib/data/cache.ts).
+ *
+ * Deliberately does not throw. A settings row that cannot be read should
+ * degrade to the rules we shipped with, not take the whole shop down over a
+ * free-delivery threshold.
+ */
+export const getSettings = cache(async (): Promise<ShopSettings> => {
+  try {
+    return await sharedSettings();
+  } catch {
+    return SETTINGS_FALLBACK;
+  }
+});
+
+// Server callers can keep importing it from here. Client components must use
+// `@/lib/data/whatsapp` directly, so this module stays out of the browser.
+export { whatsappUrl } from "@/lib/data/whatsapp";

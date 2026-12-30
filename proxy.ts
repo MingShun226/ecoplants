@@ -12,7 +12,7 @@ import { routing } from "@/i18n/routing";
  * The refresh has to happen here and nowhere else. Server Components cannot
  * write cookies, so an access token that expires mid-session would leave the
  * user silently signed out on their next navigation — the single most common
- * bug in this stack. The `getUser()` call below is what triggers the rotation:
+ * bug in this stack. The `getClaims()` call below is what triggers the rotation:
  * it looks redundant and is not.
  *
  * No authorisation decisions belong here. Route guards go in the layouts, where
@@ -49,20 +49,49 @@ export default async function proxy(request: NextRequest) {
   // no-op rather than a 500 on every route.
   if (!url || !key) return response;
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll: () => request.cookies.getAll(),
-      setAll: (cookiesToSet) => {
-        for (const { name, value, options } of cookiesToSet) {
-          response.cookies.set(name, value, options);
-        }
-      },
-    },
-  });
+  /*
+   * Nobody signed in: nothing to refresh, so nothing to ask.
+   *
+   * Most visitors never sign in, and this function runs on every page and on
+   * every link the browser prefetches. A session only exists if its cookie
+   * does, so its absence is the whole answer and costs no Supabase client.
+   */
+  const hasSession = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith("sb-") && cookie.name.includes("-auth-token"));
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let email: string | undefined;
+
+  if (hasSession) {
+    const supabase = createServerClient(url, key, {
+      cookies: {
+        getAll: () => request.cookies.getAll(),
+        setAll: (cookiesToSet) => {
+          for (const { name, value, options } of cookiesToSet) {
+            response.cookies.set(name, value, options);
+          }
+        },
+      },
+    });
+
+    /*
+     * `getClaims()`, not `getUser()`.
+     *
+     * Both rotate an expired access token, which is the reason this call
+     * exists. The difference is what they do with a live one: `getUser` asks
+     * the auth server on every request; `getClaims` checks the token's
+     * signature against the project's public key, which it fetches once and
+     * keeps. This project signs with ES256, so a signed-in shopper's page views
+     * and prefetches no longer each wait on a round trip to Supabase.
+     *
+     * It is the same check Postgres makes before applying RLS, so nothing here
+     * trusts a token the database would refuse. If the project is ever moved
+     * back to a shared secret, `getClaims` falls back to `getUser` by itself.
+     */
+    const { data } = await supabase.auth.getClaims();
+    const claim = data?.claims.email;
+    email = typeof claim === "string" ? claim : undefined;
+  }
 
   // Send a signed-out visitor to the login page *here*, before the account
   // route renders anything.
@@ -90,7 +119,7 @@ export default async function proxy(request: NextRequest) {
    * this costs no query at the edge. It stays a short-circuit, not the guard —
    * `/account` still checks for itself, and RLS refuses the data regardless.
    */
-  const isCustomer = user?.email?.endsWith(`@${AUTH_DOMAIN}`) ?? false;
+  const isCustomer = email?.endsWith(`@${AUTH_DOMAIN}`) ?? false;
 
   if (!isCustomer) {
     const account = request.nextUrl.pathname.match(ACCOUNT);

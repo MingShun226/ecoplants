@@ -6,9 +6,12 @@ import { createClient } from "@/lib/supabase/server";
 /**
  * The signed-in customer.
  *
- * Mirrors `lib/admin/session.ts` and for the same reasons: `getUser()` rather
- * than `getSession()`, because the latter reads a cookie the client can forge
- * and does not revalidate the token against the auth server.
+ * `getClaims()` rather than `getSession()`: the latter hands back whatever is
+ * in the cookie, which the client can forge. `getClaims` verifies the token's
+ * signature against the project's public key — locally, with the key fetched
+ * once and kept — so it costs no round trip, where `getUser()` asked the auth
+ * server on every page that wanted to know who was looking at it. It is the
+ * same verification Postgres performs before applying RLS to the query below.
  *
  * A customer is an auth user **with a row in `customers`**, exactly as an admin
  * is one with a row in `admin_users`. The two are separate identities against
@@ -27,10 +30,14 @@ export interface CustomerSession {
 async function fetchCustomer(): Promise<CustomerSession | null> {
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  const { data: verified } = await supabase.auth.getClaims();
+  const claims = verified?.claims;
+  if (!claims?.sub) return null;
+
+  const user = {
+    id: claims.sub,
+    phone: typeof claims.phone === "string" ? claims.phone : "",
+  };
 
   const { data } = await supabase
     .from("customers")

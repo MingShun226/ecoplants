@@ -15,10 +15,33 @@ const nextConfig: NextConfig = {
   // cacheComponents: true,
 
   images: {
-    formats: ["image/avif", "image/webp"],
-    // Plant photography carries the brand, so the quality ceiling is higher
-    // than the Next.js default of 75.
-    qualities: [70, 82, 92],
+    /*
+     * WebP only. AVIF files are about a fifth smaller, but the encoder takes
+     * half as long again, and that cost lands on whoever asks for an image
+     * first — every size of every photograph, once per deploy. On a catalogue
+     * page that was the difference between pictures arriving with the text and
+     * arriving after it.
+     */
+    formats: ["image/webp"],
+    // 82 for the photography that carries the brand, 75 as the general
+    // default, 60 for thumbnails where nobody can tell.
+    qualities: [60, 75, 82],
+    /*
+     * Two changes from the default list. No 3840 step: no source here is wider
+     * than 2048px, so that size only re-encoded the original at full width for
+     * 2x desktop screens. And a 1440 step: without it every laptop between
+     * 1200 and 1920 pixels wide — most of them — was sent the 1920 file, which
+     * for the hero photograph is half as large again as it needs.
+     */
+    deviceSizes: [640, 750, 828, 1080, 1200, 1440, 1920, 2048],
+    /*
+     * Keep an optimised image for a month instead of four hours. Every source
+     * is immutable — static imports are content-hashed and uploads are stored
+     * under a fresh UUID — so the only thing a short lifetime bought was
+     * fetching and re-encoding the same file again, and a broken picture
+     * whenever that fetch from storage timed out.
+     */
+    minimumCacheTTL: 2678400,
     remotePatterns: [{ protocol: "https", hostname: "*.supabase.co" }],
   },
 

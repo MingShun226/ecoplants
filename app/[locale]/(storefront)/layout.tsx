@@ -6,6 +6,7 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { WhatsAppFab } from "@/components/layout/whatsapp-fab";
 import { routing } from "@/i18n/routing";
+import { browserCatalogue } from "@/lib/cart/catalogue";
 import { getProducts } from "@/lib/data/queries";
 import { getSettings } from "@/lib/data/settings";
 
@@ -22,12 +23,16 @@ export default async function StorefrontLayout({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations("nav");
-  const settings = await getSettings();
+  // Started together: both are shared reads, and neither needs the other.
+  const [t, settings, products] = await Promise.all([
+    getTranslations("nav"),
+    getSettings(),
+    getProducts(),
+  ]);
 
   return (
     <SettingsProvider settings={settings}>
-      <CartProvider products={await getProducts()}>
+      <CartProvider products={browserCatalogue(products)}>
       <div className="page-ambient flex min-h-dvh flex-col">
       <a
         href="#main"

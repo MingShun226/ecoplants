@@ -16,6 +16,36 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // `never` and makes every stored-procedure call a type error.
 let cached: SupabaseClient | null = null;
 
+/**
+ * Reads that give up and try again instead of hanging.
+ *
+ * Node waits ten seconds for a connection that is never answered, and a page
+ * waits for its slowest query — so one dropped packet used to be a ten-second
+ * page. A read that has not answered in four seconds is abandoned and sent
+ * once more on a fresh connection, which almost always answers at once.
+ *
+ * GET and HEAD only. The RPCs that place or confirm an order go through this
+ * client too and are sent exactly once, untouched: repeating one of those is
+ * how a customer is charged twice.
+ */
+const READ_TIMEOUTS_MS = [4000, 8000];
+
+const boundedFetch: typeof fetch = async (input, init) => {
+  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return fetch(input, init);
+
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(READ_TIMEOUTS_MS[attempt]);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    try {
+      return await fetch(input, { ...init, signal });
+    } catch (error) {
+      // The caller's own abort is not ours to retry.
+      if (init?.signal?.aborted || attempt + 1 >= READ_TIMEOUTS_MS.length) throw error;
+    }
+  }
+};
+
 export function createPublicClient(): SupabaseClient {
   if (cached) return cached;
 
@@ -31,6 +61,7 @@ export function createPublicClient(): SupabaseClient {
 
   cached = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: boundedFetch },
   });
   return cached;
 }

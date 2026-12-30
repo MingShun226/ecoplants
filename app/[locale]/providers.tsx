@@ -1,13 +1,32 @@
 "use client";
 
-import { domAnimation, LazyMotion, MotionConfig } from "motion/react";
-import { SmoothScroll } from "@/components/layout/smooth-scroll";
+import { LazyMotion, MotionConfig } from "motion/react";
+import dynamic from "next/dynamic";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 /**
- * `LazyMotion` with `domAnimation` keeps the animation runtime off the critical
- * path; `MotionConfig reducedMotion="user"` enforces the accessibility rule
- * globally rather than per-component.
+ * Smooth scrolling is an enhancement to a page that already works, and it is
+ * the heaviest thing the shell imported: Lenis, GSAP and ScrollTrigger. Loaded
+ * on its own after the page is interactive, none of it sits between a visitor
+ * and the first tap. `ssr: false` because it renders nothing and only touches
+ * `window`.
+ */
+const SmoothScroll = dynamic(
+  () => import("@/components/layout/smooth-scroll").then((mod) => mod.SmoothScroll),
+  { ssr: false },
+);
+
+/**
+ * The animation engine behind `m.*` components, fetched when first needed
+ * rather than shipped with every page. Nothing above the fold depends on it —
+ * it drives the search field and the basket drawer, both of which open on a
+ * tap.
+ */
+const loadMotionFeatures = () => import("./motion-features").then((mod) => mod.default);
+
+/**
+ * `MotionConfig reducedMotion="user"` enforces the accessibility rule globally
+ * rather than per-component.
  *
  * `strict` is deliberately off. It forbids importing the full `motion`
  * namespace, which the vendored ReactBits components in components/reactbits do
@@ -16,7 +35,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
  */
 export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
-    <LazyMotion features={domAnimation}>
+    <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion="user">
         <TooltipProvider delayDuration={200}>
           <SmoothScroll />

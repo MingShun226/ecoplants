@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/data/revalidate";
 import { CART_COOKIE, parse } from "@/lib/cart/cookie";
 import { createPublicClient } from "@/lib/supabase/public";
 import { createClient } from "@/lib/supabase/server";
@@ -78,7 +79,7 @@ export async function placeOrder(contact: CheckoutContact): Promise<PlaceOrderRe
   jar.delete(CART_COOKIE);
 
   // Stock moved, so anything showing "only 3 left" is now wrong.
-  revalidatePath("/", "layout");
+  revalidateStorefront();
 
   return {
     ok: true,
@@ -114,7 +115,7 @@ export async function payForOrder(
   if (error) return { ok: false, error: readable(error.message) };
 
   revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true, status: data as string };
 }
 
@@ -128,6 +129,6 @@ export async function abandonOrder(
   if (error) return { ok: false, error: readable(error.message) };
 
   revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true, status: data as string };
 }

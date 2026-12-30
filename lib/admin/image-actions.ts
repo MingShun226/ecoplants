@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/data/revalidate";
 import { MAX_IMAGES_PER_PRODUCT } from "@/lib/admin/enums";
 import { getSessionAdmin } from "@/lib/admin/session";
 import { createClient } from "@/lib/supabase/server";
@@ -115,7 +116,7 @@ export async function uploadProductImage(form: FormData): Promise<ActionResult> 
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -161,7 +162,7 @@ export async function deleteProductImage(imageId: string): Promise<ActionResult>
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -208,7 +209,7 @@ async function writeOrder(
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -296,6 +297,6 @@ export async function updateImageMeta(
   }
 
   revalidatePath("/admin/products", "layout");
-  revalidatePath("/", "layout");
+  revalidateStorefront();
   return { ok: true };
 }

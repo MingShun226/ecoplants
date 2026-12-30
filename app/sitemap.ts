@@ -46,6 +46,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entry((l) => `/${l}`, 1, "weekly"),
     entry((l) => `/${l}/quiz`, 0.7, "monthly"),
     entry((l) => `/${l}/guarantee`, 0.5, "yearly"),
+    // The information pages the footer links to. Real pages a shopper may
+    // search for, but none of them changes often or outranks the catalogue.
+    entry((l) => `/${l}/delivery`, 0.4, "monthly"),
+    entry((l) => `/${l}/faq`, 0.4, "monthly"),
+    entry((l) => `/${l}/care`, 0.4, "monthly"),
+    entry((l) => `/${l}/about`, 0.3, "yearly"),
+    entry((l) => `/${l}/contact`, 0.3, "yearly"),
+    entry((l) => `/${l}/terms`, 0.2, "yearly"),
+    entry((l) => `/${l}/privacy`, 0.2, "yearly"),
   ];
 
   // English is enough to enumerate them: `entry` expands each across locales,

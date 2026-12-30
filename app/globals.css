@@ -631,15 +631,25 @@
   @keyframes ep-page-enter {
     from {
       opacity: 0;
-      transform: translate3d(0, 10px, 0);
+      transform: translate3d(0, 6px, 0);
     }
     to {
       opacity: 1;
       transform: translate3d(0, 0, 0);
     }
   }
+  /* `backwards`, not `both`. Filling forwards leaves the last keyframe's
+     transform on this element for good, and any transform — even the identity
+     — makes an element the containing block for its `position: fixed`
+     descendants. This wrapper holds the whole page, so the header and the
+     WhatsApp button stopped being fixed and scrolled away with the content.
+     Filling backwards only, the transform is gone the moment the animation
+     ends. */
   .page-enter {
-    animation: ep-page-enter 0.42s var(--ease-out-refined) both;
+    /* Short. This plays on every navigation, and for its length the new page
+       is not fully there — at 420ms a fast site still felt like it was
+       thinking. */
+    animation: ep-page-enter 0.22s var(--ease-out-refined) backwards;
   }
 
   /* The auth card turning over.
@@ -815,31 +825,35 @@
 }
 
 /* ============================================================================
-   SHOP — the storefront's theme (2026-11 redesign).
+   SHOP — the storefront's theme (2026-12 redesign, "conservatory").
 
    A scoped override on the storefront <body>, the same mechanism the panel
-   uses above: the customer side becomes warmer and rounder without touching
-   the admin panel, which has its own <body> and never carries this class.
+   uses above: the customer side takes its own palette without touching the
+   admin panel, which has its own <body> and never carries this class.
 
-   Cream paper, deep leaf green for actions, terracotta for emphasis, a soft
-   serif for headings and generous rounding. The shadcn contract is restated
-   because those variables were resolved against :root's values and would
-   otherwise keep them.
+   Three colours and a paper. Deep forest green carries structure and every
+   action, terracotta is the single accent, and the cream ground is left alone
+   so the photography supplies the rest. The candy tints of the previous
+   theme are gone except butter, which survives as the accent on dark green —
+   the one place terracotta would not read.
+
+   The shadcn contract is restated because those variables were resolved
+   against :root's values and would otherwise keep them.
    ========================================================================= */
 .shop {
-  --shop-green: oklch(0.43 0.085 150);
-  --shop-green-deep: oklch(0.36 0.075 150);
+  --shop-green: oklch(0.385 0.075 152);
+  --shop-green-deep: oklch(0.3 0.058 152);
+  --shop-forest: oklch(0.255 0.043 154);
+  --shop-forest-raised: oklch(0.305 0.048 153);
   --shop-butter: oklch(0.915 0.085 95);
-  --shop-peach: oklch(0.885 0.055 50);
-  --shop-sage: oklch(0.915 0.035 135);
-  --shop-sand: oklch(0.915 0.035 85);
+  --shop-sage: oklch(0.925 0.03 135);
 
-  --canvas: oklch(0.972 0.014 85);
-  --surface: oklch(0.995 0.006 85);
+  --canvas: oklch(0.975 0.011 88);
+  --surface: oklch(0.995 0.005 88);
   --surface-raised: oklch(1 0 0);
-  --surface-sunken: oklch(0.94 0.022 85);
-  --border-subtle: oklch(0.905 0.02 82);
-  --border-default: oklch(0.86 0.024 80);
+  --surface-sunken: oklch(0.945 0.017 88);
+  --border-subtle: oklch(0.905 0.018 85);
+  --border-default: oklch(0.86 0.022 82);
   --text-accent: var(--color-clay-700);
 
   --background: var(--canvas);
@@ -857,35 +871,315 @@
 
   --radius: 0.75rem;
 
-  --font-display:
-    var(--font-fraunces), "Songti SC", "Noto Serif CJK SC",
-    "Source Han Serif SC", "SimSun", ui-serif, Georgia, serif;
+  /* One family for interface, copy and headings — see app/[locale]/layout.tsx.
+     CJK falls through to the system sans faces, which is the right partner
+     for a sans heading. */
+  --font-sans:
+    var(--font-ui), "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC",
+    "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  /* The italic serif used for the second half of a headline, and nothing else. */
+  --font-accent:
+    var(--font-accent-face), "Songti SC", "Noto Serif CJK SC", ui-serif, Georgia, serif;
+
+  font-family: var(--font-sans);
+  /* The root stylesheet asks for two of Inter's alternates; this face has
+     neither, and an unknown feature tag is not free on every text run. */
+  font-feature-settings: normal;
 }
 
+/* The families are stated on the elements, not only as variables: Tailwind
+   inlines theme values into `font-sans` / `font-display`, so those utilities
+   would otherwise still name the faces the root theme was built with. */
+.shop .font-sans {
+  font-family: var(--font-sans);
+}
 .shop h1,
 .shop h2,
 .shop h3,
-.shop h4 {
-  font-weight: 500;
-  letter-spacing: -0.015em;
+.shop h4,
+.shop .font-display {
+  font-family: var(--font-display);
+  font-variation-settings: normal;
 }
 
-/* The second half of a headline: the drawn italic, in terracotta. */
-.shop .display-accent {
-  font-style: italic;
-  color: var(--color-clay-700);
-  letter-spacing: -0.015em;
+/* Headings are the sans at weight, pulled tight. A grotesque set large needs
+   its letters closer than its text size does; the bigger the heading, the more
+   it takes. */
+.shop h1,
+.shop h2 {
+  font-weight: 580;
+  letter-spacing: -0.03em;
 }
-/* CJK has no italic; a slanted Songti reads as a rendering fault. */
+.shop h3,
+.shop h4,
+.shop .font-display {
+  font-weight: 600;
+  letter-spacing: -0.022em;
+}
+/* A heading that also carries `font-display` keeps the heading's own setting. */
+.shop h1.font-display,
+.shop h2.font-display {
+  font-weight: 580;
+  letter-spacing: -0.03em;
+}
+
+/* The second half of a headline: the italic serif, in terracotta. It is drawn
+   with a smaller x-height than the sans beside it, so it is set a step larger
+   to sit at the same visual size, and its own tracking is left nearly alone —
+   an italic pulled as tight as the grotesque collides. */
+.shop .display-accent {
+  font-family: var(--font-accent);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.1em;
+  line-height: 0.9;
+  letter-spacing: -0.018em;
+  color: var(--color-clay-700);
+}
+/* CJK has no italic, and the accent face has no CJK: stay in the heading's own
+   face and let the colour carry the change of voice. */
 .shop:lang(zh) .display-accent,
 :lang(zh) .shop .display-accent {
+  font-family: inherit;
   font-style: normal;
+  font-weight: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  letter-spacing: inherit;
 }
 
 /* The light panel inside a dark region restates the shop's surfaces too. */
 .shop .on-canvas-tokens {
-  --surface: oklch(0.995 0.006 85);
-  --surface-sunken: oklch(0.94 0.022 85);
-  --border-subtle: oklch(0.905 0.02 82);
-  --border-default: oklch(0.86 0.024 80);
+  --surface: oklch(0.995 0.005 88);
+  --surface-sunken: oklch(0.945 0.017 88);
+  --border-subtle: oklch(0.905 0.018 85);
+  --border-default: oklch(0.86 0.022 82);
+}
+
+/* The large button is the shop's call to action, and shadcn's 40px is the
+   height of a form control. Scoped here so the admin panel keeps its own. */
+.shop [data-slot="button"][data-size="lg"] {
+  height: 3.125rem;
+  padding-inline: 1.75rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* A dark section on the shop is forest, not the neutral leaf-950. */
+.shop .on-forest {
+  --text-primary: var(--color-ink-50);
+  --text-secondary: oklch(0.88 0.018 110);
+  --text-tertiary: oklch(0.74 0.025 125);
+  --text-accent: var(--shop-butter);
+  --surface: var(--shop-forest-raised);
+  --surface-sunken: oklch(0.22 0.038 155);
+  --border-subtle: oklch(0.35 0.045 153);
+  --border-default: oklch(0.41 0.048 152);
+  background-color: var(--shop-forest);
+  color: var(--color-ink-50);
+}
+.shop .on-forest .display-accent {
+  color: var(--shop-butter);
+}
+
+/* ----------------------------------------------------------------------------
+   Form fields on the shop.
+
+   shadcn's control is 36px tall with a 6px corner — the proportions of a
+   settings panel, and right for the admin, which keeps them. A shopper typing
+   an address on a phone gets a 48px field with the same soft corner as the
+   cards around it, and a focus state in the brand green instead of a grey
+   ring. Scoped by slot so every Input, Select and Label on the storefront
+   follows without each call site restating it. The small select is left out:
+   that is the catalogue's sort control, a toolbar pill rather than a field.
+   ------------------------------------------------------------------------- */
+.shop [data-slot="input"],
+.shop [data-slot="select-trigger"]:not([data-size="sm"]),
+.shop .field-shell {
+  width: 100%;
+  height: 3rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  box-shadow: none;
+  transition:
+    border-color 0.2s var(--ease-out-refined),
+    box-shadow 0.2s var(--ease-out-refined);
+}
+.shop [data-slot="input"],
+.shop [data-slot="select-trigger"]:not([data-size="sm"]) {
+  padding-inline: 1rem;
+}
+.shop [data-slot="input"]:hover,
+.shop [data-slot="select-trigger"]:not([data-size="sm"]):hover,
+.shop .field-shell:hover {
+  border-color: var(--border-strong);
+}
+.shop [data-slot="input"]:focus-visible,
+.shop [data-slot="select-trigger"]:not([data-size="sm"]):focus-visible,
+.shop [data-slot="select-trigger"]:not([data-size="sm"])[data-state="open"],
+.shop .field-shell:focus-within {
+  border-color: var(--shop-green);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--shop-green) 15%, transparent);
+  outline: none;
+}
+/* A field that has been completed correctly — the phone number, so far. */
+.shop .field-shell[data-complete] {
+  border-color: var(--shop-green);
+}
+.shop [data-slot="label"] {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+/* A step arriving: a quiz question, mostly. Slides in from the direction of
+   travel, so answering reads as moving forward rather than as a page swap. */
+@keyframes ep-step-in {
+  from {
+    opacity: 0;
+    transform: translate3d(1.5rem, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.shop .step-in {
+  animation: ep-step-in 0.5s var(--ease-out-refined) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop .step-in {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   SHOP MOTION
+
+   Everything here is CSS, and everything rests visible. An entrance that
+   needs JavaScript to finish is an entrance that can leave a headline hidden;
+   these can only ever fail to the resting state. The scroll-linked pieces
+   (parallax, the scrubbed statement, the pinned steps) live in
+   components/motion and set their own starting state from script.
+   ========================================================================= */
+
+/* A headline line rising out of its own mask. The padding and negative margin
+   give descenders and the italic's overhang room inside the clip. */
+.line-mask {
+  display: block;
+  overflow: hidden;
+  padding-block: 0.08em 0.14em;
+  margin-block: -0.08em -0.14em;
+  padding-inline-end: 0.08em;
+}
+@keyframes ep-line-rise {
+  from {
+    transform: translate3d(0, 112%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+.line-rise {
+  display: block;
+  animation: ep-line-rise 1.15s var(--ease-out-refined) both;
+}
+
+/* The hero photograph settling into place. */
+@keyframes ep-settle {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.settle-in {
+  animation: ep-settle 1.8s var(--ease-out-refined) both;
+}
+
+/* A card that hangs in the air rather than sitting on the page. */
+@keyframes ep-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+.float-slow {
+  animation: ep-float 7s ease-in-out infinite;
+}
+
+/* Marquee: two identical tracks, each sliding its own width. */
+.marquee {
+  display: flex;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+.marquee-track {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-width: 100%;
+  animation: ep-marquee var(--marquee-duration, 48s) linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+@keyframes ep-marquee {
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+/* Reading progress along the header's bottom edge. Scroll-driven, so it costs
+   no script; where the browser has no scroll timelines it simply stays at
+   nothing. */
+.scroll-progress {
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+@supports (animation-timeline: scroll()) {
+  @keyframes ep-progress {
+    to {
+      transform: scaleX(1);
+    }
+  }
+  .scroll-progress {
+    animation: ep-progress linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+/* A link whose underline draws in from the left. */
+.link-draw {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-size: 0% 1px;
+  transition: background-size 500ms var(--ease-out-refined);
+}
+.link-draw:hover,
+.link-draw:focus-visible {
+  background-size: 100% 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line-rise,
+  .settle-in,
+  .float-slow,
+  .marquee-track,
+  .scroll-progress {
+    animation: none;
+  }
+  .marquee {
+    overflow-x: auto;
+  }
 }

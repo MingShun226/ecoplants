@@ -91,15 +91,15 @@ export async function SiteHeader() {
   // desktop only the first fits beside the language menu.
   const strip = (
     <div className="container-page flex items-center justify-between gap-6 py-1.5">
-      <p className="flex items-center gap-x-6 text-[12px] font-medium text-leaf-950">
+      <p className="flex items-center gap-x-6 text-[12px] font-medium tracking-[0.01em] text-ink-50/90">
         <span className="flex items-center gap-2">
-          <Sprout className="size-3.5" aria-hidden="true" />
+          <Sprout className="size-3.5 text-[var(--shop-butter)]" aria-hidden="true" />
           {th("stripA")}
         </span>
         <span className="hidden lg:inline">{th("stripB")}</span>
         <span className="hidden xl:inline">{th("stripC")}</span>
       </p>
-      <LocaleSwitcher className="text-leaf-950 hover:text-ink-950" />
+      <LocaleSwitcher className="text-ink-50/80 hover:text-ink-50" />
     </div>
   );
 
@@ -126,12 +126,12 @@ export async function SiteHeader() {
             underline that draws in on hover. Reads cleanly over both the dark
             hero and the solid bar. */}
         <nav aria-label="Primary" className="hidden flex-1 justify-center lg:flex">
-          <ul className="flex items-center gap-9">
+          <ul className="flex items-center gap-8 xl:gap-10">
             {[...navItems, { href: "/quiz", label: tn("quiz") }].map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="relative block py-2 text-[15px] font-medium opacity-80 transition-opacity duration-300 ease-refined after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-300 after:ease-refined hover:opacity-100 hover:after:scale-x-100"
+                  className="relative block py-2 text-[14.5px] font-medium text-text-secondary transition-colors duration-300 ease-refined after:absolute after:inset-x-0 after:bottom-0.5 after:h-px after:origin-right after:scale-x-0 after:bg-[var(--shop-green)] after:transition-transform after:duration-500 after:ease-refined hover:text-text-primary hover:after:origin-left hover:after:scale-x-100"
                 >
                   {item.label}
                 </Link>

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { DisplayHeading } from "@/components/brand/display-heading";
-import { LeafRule, RuledEyebrow } from "@/components/brand/primitives";
+import { LeafRule } from "@/components/brand/primitives";
+import { PageIntro } from "@/components/features/page-intro";
 import { RevealSection } from "@/components/features/reveal-section";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { getSettings, whatsappUrl } from "@/lib/data/settings";
+import delivery from "@/public/images/home-delivery.webp";
+import { pageAlternates } from "@/lib/seo/alternates";
 
 export async function generateMetadata({
   params,
@@ -15,7 +17,11 @@ export async function generateMetadata({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "guarantee" });
   const { guaranteeDays: days } = await getSettings();
-  return { title: t("headline", { days }), description: t("summary") };
+  return {
+    title: t("headline", { days }),
+    description: t("summary"),
+    alternates: pageAlternates(locale, "/guarantee"),
+  };
 }
 
 export default async function GuaranteePage({
@@ -31,28 +37,34 @@ export default async function GuaranteePage({
   const t = await getTranslations("guarantee");
   const ta = await getTranslations("actions");
   const th = await getTranslations("home");
+  const tn = await getTranslations("nav");
   const tw = await getTranslations("whatsapp");
   const tp = await getTranslations("product");
 
   const steps = [1, 2, 3] as const;
 
   return (
-    <div className="section-y">
-      <div className="container-narrow">
-        <RevealSection className="flex flex-col items-start gap-5">
-          <RuledEyebrow>{th("guaranteeEyebrow")}</RuledEyebrow>
-          <DisplayHeading as="h1" lead={t("headline", { days })} size="lg" />
-          <p className="text-lg leading-relaxed text-text-secondary">{t("summary")}</p>
-          <p className="leading-relaxed text-text-secondary">{t("context")}</p>
+    <div className="pb-[var(--spacing-section)]">
+      <PageIntro
+        crumbs={[{ label: tn("guarantee") }]}
+        eyebrow={th("guaranteeEyebrow")}
+        title={t("headline", { days })}
+        lead={t("summary")}
+        image={delivery}
+      />
+
+      <div className="container-narrow pt-10 md:pt-16">
+        <RevealSection>
+          <p className="text-lg leading-relaxed text-text-secondary">{t("context")}</p>
         </RevealSection>
 
-        <LeafRule className="my-14" />
+        <LeafRule className="my-10 md:my-14" />
 
         <RevealSection>
           <ol className="grid gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle">
             {steps.map((n) => (
               <li key={n} className="flex gap-6 bg-surface p-8">
-                <span className="numeric font-display text-3xl leading-none text-clay-500">
+                <span className="numeric font-display text-4xl leading-none text-clay-600">
                   {n}
                 </span>
                 <div>

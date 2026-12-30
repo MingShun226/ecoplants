@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getLocale, getTranslations, setRequestLocale } from "next-intl/server";
-import { DisplayHeading } from "@/components/brand/display-heading";
-import { RuledEyebrow } from "@/components/brand/primitives";
 import { CategoryResults } from "@/components/features/category-results";
-import { RevealSection } from "@/components/features/reveal-section";
-import { Link } from "@/i18n/navigation";
+import { PageIntro } from "@/components/features/page-intro";
 import { routing } from "@/i18n/routing";
 import { getProducts } from "@/lib/data/queries";
+import { pageAlternates } from "@/lib/seo/alternates";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -20,7 +18,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "plp" });
-  return { title: t("allPlantsTitle"), description: t("allPlantsLead") };
+  return {
+    title: t("allPlantsTitle"),
+    description: t("allPlantsLead"),
+    alternates: pageAlternates(locale, "/plants"),
+  };
 }
 
 /**
@@ -58,32 +60,16 @@ export default async function AllPlantsPage({
   const all = await getProducts();
 
   return (
-    <div className="section-y pt-8 md:pt-12">
+    <div className="pb-[var(--spacing-section)]">
+      <PageIntro
+        crumbs={[{ label: tn("allPlants") }]}
+        eyebrow={tn("catalogue")}
+        title={t("allPlantsTitle")}
+        lead={t("allPlantsLead")}
+      />
+
       <div className="container-page">
-        <nav
-          aria-label="Breadcrumb"
-          className="text-[11px] uppercase tracking-[0.16em] text-text-tertiary"
-        >
-          <ol className="flex items-center gap-2">
-            <li>
-              <Link href="/" className="transition-colors hover:text-text-primary">
-                EcoPlants
-              </Link>
-            </li>
-            <li aria-hidden="true">/</li>
-            <li className="text-text-secondary">{tn("allPlants")}</li>
-          </ol>
-        </nav>
-
-        <RevealSection className="mt-6 flex max-w-2xl flex-col items-start gap-4">
-          <RuledEyebrow>{tn("catalogue")}</RuledEyebrow>
-          <DisplayHeading as="h1" lead={t("allPlantsTitle")} size="md" />
-          <p className="max-w-xl text-[15px] leading-relaxed text-text-secondary">
-            {t("allPlantsLead")}
-          </p>
-        </RevealSection>
-
-        <div className="mt-12">
+        <div className="mt-8 md:mt-12">
           {/* `useSearchParams` suspends during prerender. Without this boundary
               Next cannot statically render the page at all and falls back to
               rendering the whole route on demand. */}

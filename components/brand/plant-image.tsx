@@ -42,8 +42,8 @@ export function PlantImage({
         alt={image.alt}
         fill
         sizes={sizes ?? "(max-width: 768px) 50vw, 25vw"}
-        priority={priority}
-        quality={82}
+        preload={priority}
+        quality={75}
         className={cn("object-cover", className)}
       />
     );

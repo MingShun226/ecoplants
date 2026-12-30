@@ -1,0 +1,104 @@
+/* ============================================================================
+   ZOOM OUT
+
+   One close-up fills the screen; scrolling pulls the camera back until it is
+   the middle of three. Same contract as the garden: the server sends a still
+   row of three pictures under a heading, and `[data-live]` — set by script —
+   re-stages that markup as a pinned scene.
+   ------------------------------------------------------------------------- */
+
+.zo {
+  --zo-top: 4rem;
+  padding-top: var(--spacing-section-lg);
+}
+@media (min-width: 768px) {
+  .zo {
+    --zo-top: 4.5rem;
+  }
+}
+
+.zo-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: clamp(0.75rem, 2vw, 2rem);
+}
+.zo-caption {
+  order: -1;
+  grid-column: 1 / -1;
+  margin-bottom: clamp(1rem, 3vw, 2.5rem);
+  text-align: center;
+}
+.zo-tile {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: clamp(1.1rem, 2vw, 1.5rem);
+  background: var(--surface-sunken);
+}
+.zo-tile--c {
+  margin-top: clamp(2.5rem, 8vw, 8rem);
+}
+.zo-tile--r {
+  margin-top: clamp(1rem, 3.5vw, 3.5rem);
+}
+.zo-zoom {
+  position: absolute;
+  inset: 0;
+}
+.zo-veil {
+  display: none;
+}
+
+/* =================================================================== LIVE */
+
+.zo[data-live] {
+  height: calc(100lvh - var(--zo-top) + 170vh);
+  margin-top: var(--spacing-section);
+  padding-top: 0;
+}
+.zo[data-live] .zo-stage {
+  position: sticky;
+  top: var(--zo-top);
+  display: block;
+  overflow: hidden;
+  max-width: none;
+  height: calc(100lvh - var(--zo-top));
+  padding: 0;
+}
+.zo[data-live] .zo-tile {
+  position: absolute;
+  margin: 0;
+  aspect-ratio: auto;
+  will-change: transform;
+}
+.zo[data-live] .zo-tile--c {
+  inset: 0;
+  border-radius: 0;
+  background: none;
+}
+.zo[data-live] .zo-zoom {
+  will-change: transform;
+}
+.zo[data-live] .zo-veil {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: linear-gradient(180deg, oklch(0.2 0.04 154 / 0.3), oklch(0.2 0.04 154 / 0.62));
+}
+.zo[data-live] .zo-caption {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding-inline: 1.25rem;
+  color: var(--color-ink-50);
+  pointer-events: none;
+}
+.zo[data-live] .zo-caption .display-accent {
+  color: var(--shop-butter);
+}

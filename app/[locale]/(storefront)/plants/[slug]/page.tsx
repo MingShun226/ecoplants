@@ -24,6 +24,7 @@ import { site } from "@/lib/data/site";
 import { getSettings, whatsappUrl } from "@/lib/data/settings";
 import { toMajor } from "@/lib/utils/format";
 import { fromPriceSen, inStock, topPriceSen } from "@/types/catalog";
+import { pageAlternates } from "@/lib/seo/alternates";
 
 export async function generateStaticParams() {
   const products = await getProducts();
@@ -44,14 +45,9 @@ export async function generateMetadata({
   return {
     title: `${tr.name} (${product.nameBotanical})`,
     description: tr.careSummary,
-    alternates: {
-      canonical: `/${locale}/plants/${tr.slug}`,
-      // Each locale has its own slug, so hreflang has to be built per product
-      // rather than by prefixing one path.
-      languages: Object.fromEntries(
-        routing.locales.map((l) => [l, `/${l}/plants/${product.t[l].slug}`]),
-      ),
-    },
+    // Each locale has its own slug, so the path is built per language rather
+    // than by prefixing one.
+    alternates: pageAlternates(locale, (l) => `/plants/${product.t[l].slug}`),
   };
 }
 
@@ -162,7 +158,7 @@ export default async function ProductPage({
               {product.badges.map((badge) => (
                 <span
                   key={badge}
-                  className="rounded-sm border border-clay-300 bg-clay-50 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-clay-800"
+                  className="rounded-full border border-clay-300 bg-clay-50 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-clay-800"
                 >
                   {tb(badge)}
                 </span>
@@ -170,7 +166,7 @@ export default async function ProductPage({
               <PetSafetyBadge petSafe={product.attributes.petSafe} />
             </div>
 
-            <DisplayHeading as="h1" lead={tr.name} size="sm" className="mt-5" />
+            <DisplayHeading as="h1" lead={tr.name} size="md" className="mt-5" />
 
             {/* The botanical name keeps its italic. Here it is a convention
                 rather than a flourish — a species name is italicised wherever
@@ -280,19 +276,20 @@ export default async function ProductPage({
         </div>
       </section>
 
-      {/* Perishable-goods honesty. */}
-      <section className="section-y border-y border-border-subtle bg-surface-sunken">
+      {/* Perishable-goods honesty, on forest green: the one dark band on the
+          page, so the promise is the part of it nobody scrolls past. */}
+      <section className="on-forest section-y">
         <div className="container-page grid gap-12 lg:grid-cols-2 lg:gap-20">
           <RevealSection>
-            <h2 className="flex items-center gap-2.5 font-display text-xl">
-              <ShieldCheck className="size-5 text-clay-600" aria-hidden="true" />
+            <h2 className="flex items-center gap-3 text-2xl md:text-[1.75rem]">
+              <ShieldCheck className="size-6 shrink-0 text-[var(--shop-butter)]" aria-hidden="true" />
               {tg("headline", { days })}
             </h2>
             <LeafRule className="my-6" />
-            <ul className="space-y-3 text-sm leading-relaxed text-text-secondary">
+            <ul className="space-y-3 text-[15px] leading-relaxed text-text-secondary">
               {(["term1", "term2", "term3", "term4", "term5"] as const).map((key) => (
                 <li key={key} className="flex gap-3">
-                  <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-clay-500" />
+                  <span aria-hidden="true" className="mt-2.5 size-1 shrink-0 rounded-full bg-[var(--shop-butter)]" />
                   {tg(key, { days })}
                 </li>
               ))}
@@ -300,12 +297,12 @@ export default async function ProductPage({
           </RevealSection>
 
           <RevealSection delay={0.1}>
-            <h2 className="font-display text-xl">{t("variationHeading")}</h2>
+            <h2 className="text-2xl md:text-[1.75rem]">{t("variationHeading")}</h2>
             <LeafRule className="my-6" />
-            <p className="text-sm leading-relaxed text-text-secondary">
+            <p className="text-[15px] leading-relaxed text-text-secondary">
               {product.peninsularOnly ? ts("eastMalaysia") : ts("peninsular")}
             </p>
-            <p className="mt-4 text-sm leading-relaxed text-text-secondary">{ts("sameDay")}</p>
+            <p className="mt-4 text-[15px] leading-relaxed text-text-secondary">{ts("sameDay")}</p>
             <p className="numeric mt-6 text-sm text-text-tertiary">
               {ts("freeOver", {
                 amount: format.number(toMajor(settings.freeShippingThresholdSen), "currencyWhole"),

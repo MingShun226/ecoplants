@@ -63,7 +63,7 @@ export function LeafMark({
       // Decorative here: every place this renders is already labelled, either by
       // the wordmark text beside it or by an aria-label on the link.
       aria-hidden="true"
-      priority={priority}
+      preload={priority}
       // 96px covers the largest rendered size (h-8 at 3x) without shipping the
       // 512px source to a header slot.
       sizes="96px"

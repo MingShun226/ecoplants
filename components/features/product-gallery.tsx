@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Maximize2 } from "lucide-react";
 import { BotanicalPlate, inferLeafShape } from "@/components/brand/plant-image";
 import { ImageLightbox } from "@/components/features/image-lightbox";
@@ -51,25 +51,19 @@ export function ProductGallery({ product, alt }: { product: Product; alt: string
 
   const [activeId, setActiveId] = useState<string | null>(visible[0]?.id ?? null);
 
-  // The variant changed. `useEffect` rather than an onClick handler because the
-  // selection can also come from the buy box's own controls, which know nothing
-  // about this component.
-  const previousVariant = useRef(variantId);
-  useEffect(() => {
-    if (previousVariant.current === variantId) return;
-    previousVariant.current = variantId;
-
+  // The variant changed — from the buy box's controls, which know nothing
+  // about this component. The photograph that goes with it is worked out here,
+  // while rendering, rather than in an effect afterwards: an effect would paint
+  // the old size's photo once and then replace it.
+  const [seenVariant, setSeenVariant] = useState(variantId);
+  if (seenVariant !== variantId) {
+    setSeenVariant(variantId);
     const own = product.images.find((i) => i.variantId === variantId);
-    if (own) {
-      setActiveId(own.id);
-      return;
-    }
-    // No photography for this size. Keep what is on screen if it is still one
+    // No photography for this size: keep what is on screen if it is still one
     // of the shared shots, otherwise fall back to the first available.
-    setActiveId((current) =>
-      current && visible.some((i) => i.id === current) ? current : (visible[0]?.id ?? null),
-    );
-  }, [variantId, product.images, visible]);
+    const kept = activeId && visible.some((i) => i.id === activeId) ? activeId : null;
+    setActiveId(own?.id ?? kept ?? visible[0]?.id ?? null);
+  }
 
   const active = visible.find((i) => i.id === activeId) ?? visible[0] ?? null;
 
@@ -104,7 +98,7 @@ export function ProductGallery({ product, alt }: { product: Product; alt: string
             src={active.src}
             alt={active.alt || alt}
             fill
-            priority
+            preload
             quality={82}
             sizes="(max-width: 1024px) 100vw, 45vw"
             /*

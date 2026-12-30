@@ -164,7 +164,7 @@ real CJK display face is an open item before the Chinese storefront launches.
 | `LeafRule` `RuledEyebrow` `WhatsAppIcon` | [components/brand/primitives.tsx](../../components/brand/primitives.tsx) |
 | `PlantImage` / `BotanicalPlate` | [components/brand/plant-image.tsx](../../components/brand/plant-image.tsx) |
 | `SiteHeader` / `HeaderShell` | [components/layout/](../../components/layout/) |
-| `Hero` | [components/features/hero.tsx](../../components/features/hero.tsx) |
+| `GardenSection` / `GardenExperience` (the home hero) | [components/features/garden/](../../components/features/garden/) |
 | `PlantCard` / `PlantGrid` | [components/features/plant-card.tsx](../../components/features/plant-card.tsx) |
 | `CareLine` `CareGrid` `PetSafetyBadge` `DifficultyMeter` | [components/features/care.tsx](../../components/features/care.tsx) |
 | `BuyBox` `FilterBar` `PlantQuiz` | [components/features/](../../components/features/) |
@@ -228,3 +228,167 @@ When shooting:
 - Include a **scale frame** — plant beside a common object or a hand.
 - Shoot the plant that ships. The variation notice covers natural difference,
   not a bait-and-switch.
+
+---
+
+## 6. The storefront theme (2026-12, "conservatory")
+
+Sections 1–5 describe the base system at `:root`, which the admin panel still
+runs on. The customer side overrides it under `.shop` in
+[app/globals.css](../../app/globals.css). Where the two disagree, this section
+is what the storefront does.
+
+### Colour
+
+Three colours and a paper: **forest green** (`--shop-green` for actions,
+`--shop-forest` for dark sections and the footer), **terracotta** as the single
+accent (the italic half of a headline, the progress hairline), and the **cream
+ground**. Butter survives only as the accent on forest, where terracotta does
+not read. The photographs supply every other colour; a tinted panel is a sign
+something should have been a picture.
+
+A dark section takes the class `on-forest`, which sets the ground and remaps
+the text, surface and border tokens. Do not hand-colour text inside one.
+
+### Type
+
+**Instrument Sans** for everything — interface, copy and headings — and
+**Instrument Serif** in italic for one thing only: the accent half of a
+headline ("…from the nursery *next door.*"). This replaces Fraunces + Inter on
+the storefront; sections 2 and the admin panel still describe the older
+pairing, and the panel keeps Lora + Inter.
+
+- Headings are the sans at weight 580 (`h1`, `h2`) or 600 (`h3`, `h4`,
+  `.font-display`), tracked −0.03em / −0.022em. Set in `.shop` in globals.css,
+  on the elements as well as in the variables, because Tailwind inlines theme
+  values into `font-sans` / `font-display`.
+- `.display-accent` is the serif italic in clay-700 (butter on forest), set at
+  1.1em so its smaller x-height matches the sans beside it. In `zh` it stays in
+  the heading face, upright, and only the colour changes: there is no CJK
+  italic.
+- Three font files in total (one variable sans, one italic, the Zilla Slab
+  wordmark at 500). Do not add weights or a second display face without
+  removing something.
+
+### Forms
+
+Inputs, the large select and the phone field share one chrome: 48px tall,
+0.875rem corner, `--surface` fill, a green border and soft ring on focus. It is
+applied by slot (`.shop [data-slot="input"]`, `…="select-trigger"`,
+`.field-shell`), so call sites pass no radius or height. The small select
+(`data-size="sm"`, the catalogue sort) is excluded. Field text is 16px below
+`md`: iOS zooms the page on anything smaller.
+
+### Speed
+
+- **Catalogue reads are shared between requests** (`lib/data/cache.ts`). Read
+  through `getProducts` / `getCategories` / `getCategoryImages` /
+  `getSettings`; never query those tables from a page. Any action that changes
+  what the shop shows calls `revalidateStorefront()`.
+- **`proxy.ts` makes no network call for a signed-out visitor**, and verifies a
+  signed-in one locally (`getClaims`). Do not add a query to it: it runs on
+  every page and every prefetch.
+- **Nothing that imports the Supabase client may be imported by a client
+  component.** `whatsappUrl` lives in `lib/data/whatsapp.ts` for that reason.
+- **Client components get `browserCatalogue(products)`**, not the full
+  catalogue.
+- **Images:** WebP only, qualities 60 / 75 / 82, widths up to 2048 with a 1440
+  step, cached for 31 days. Give every `Image` a `sizes` that matches its
+  layout; only the first image on a page is `priority`.
+- **Smooth scroll and the `motion` engine load after hydration**
+  (`app/[locale]/providers.tsx`). Keep new always-on libraries out of the
+  shell.
+- Footer links are not prefetched.
+
+### Shape
+
+Panels and photographs take `1.25rem`–`1.75rem` corners; nothing is rounder.
+Buttons stay pills. The primary action is a green pill carrying a white arrow
+disc; the secondary is a hairline outline.
+
+### Motion
+
+Motion is how the page is read, not decoration on top of it. Each piece has one
+job, and each rests in its finished state on the server, so no JavaScript and
+`prefers-reduced-motion` both give a complete, still page.
+
+| Piece | Where | How |
+|---|---|---|
+| The walk through the gate, the doors, the rooms | Home, top | [GardenExperience](../../components/features/garden/garden-experience.tsx) — see below |
+| A close-up backed away from until it is one of three | Home, close-ups | [ZoomOut](../../components/motion/zoom-out.tsx) |
+| Headline lines rising from a mask | Home hero, `PageIntro` | CSS `.line-mask` / `.line-rise` |
+| Photograph settling | `PageIntro` | CSS `.settle-in` |
+| Claims marquee | Home | CSS `.marquee`, [Marquee](../../components/motion/marquee.tsx) |
+| Reading progress hairline, strip folding away | Header | CSS scroll timeline `.scroll-progress`; [HeaderShell](../../components/layout/header-shell.tsx) |
+| Photograph drifting slower than the page | Statement, plant finder | [Parallax](../../components/motion/parallax.tsx) |
+| Picture uncovered from an edge | Statement, plant finder | [ClipReveal](../../components/motion/clip-reveal.tsx) |
+| Sentence inking in as it is scrolled | Statement | [ScrubText](../../components/motion/scrub-text.tsx) |
+| Steps told past a held photograph | How it works | [StickySteps](../../components/motion/sticky-steps.tsx) |
+| Rise-and-fade on entering | Everywhere else | `RevealSection` |
+
+Rules:
+
+- Scripted motion goes through `gsap.matchMedia("(prefers-reduced-motion:
+  no-preference)")`, and writes its own starting state. Never put a hidden
+  starting state in the markup.
+- Hold a picture with `position: sticky`, never by pinning the page from
+  script. The scroll belongs to the reader.
+- **Never leave a transform on an ancestor of the header.** Any transform, even
+  the identity, makes an element the containing block for `position: fixed`
+  descendants. `.page-enter` wraps the whole page, which is why it fills
+  `backwards` and not `both`; with `both` the header and the WhatsApp button
+  scroll away with the content.
+- Still no parallax on product photography — the catalogue shot is what the
+  customer is deciding on, and it stays put.
+
+#### The garden
+
+The top of the home page is one scene in three places: a **gate** (the hero —
+copy beside an arched view down the nursery path), a **court** (one door per
+category that has a plant in it, plus one for the whole nursery), and a
+**room** behind each door, where its plants are shown one at a time.
+
+- **One number drives the walk.** Scroll position becomes a progress from 0
+  to 1 and `render(p)` draws the whole scene for it: the arch's clip, the
+  camera, the leaves either side, the doors arriving out of the depth. It
+  writes transforms, opacity and one `clip-path`, and nothing is laid out
+  again while scrolling. Change the timing in `render`, not in CSS.
+- **Two layouts, one markup.** The server sends the still layout: a hero, then
+  the doors as ordinary links to their category pages. That is what reduced
+  motion and no JavaScript keep. Script sets `data-live` before the first
+  paint after hydration and [garden.css](../../components/features/garden/garden.css)
+  re-stages the same elements as a pinned stage. At scroll zero the two paint
+  the same picture; keep it that way when changing either.
+- **The depth is real 3D, in CSS.** Door leaves are hinged with
+  `transform-origin` and swing in their own `perspective`; the court and
+  the rack of plants each have one. No WebGL: the scene costs no extra
+  JavaScript library and one photograph.
+- **The picture is laid out at its largest and only scaled down**, so it is
+  sharp through the whole push-in. The same goes for `ZoomOut`.
+- **The stage is as tall as the largest viewport** (`lvh`) and its contents
+  sit in the smallest (`svh`), so a phone's address bar sliding away neither
+  resizes the scene nor leaves a strip under it.
+- A door with nothing behind it is not drawn. It appears by itself when a
+  plant is filed under that category.
+- The keyboard works throughout: "Step inside" walks to the doors and focuses
+  the first; Enter opens it; arrow keys turn the rack; Escape goes back out
+  and returns focus to the door.
+
+### Photography in use
+
+All in `public/images/`. Swap a file for a better one at the same name and
+ratio and nothing else changes.
+
+| File | Where |
+|---|---|
+| `garden-path.webp` (16:9), `garden-path-tall.webp` (9:16) | The garden. One path, wide and upright; both must vanish at their exact centre, because that is where the camera walks. |
+| `garden-foliage-left.webp`, `garden-foliage-right.webp` | The leaves either side of the gate. Transparent cut-outs. |
+| `home-benches.webp` (4:5) | Statement, and the banner on inner pages |
+| `hero-packing.webp` (1:1) | Statement inset, step 2 |
+| `home-pick.webp` (4:5) | Step 1 |
+| `auth-nursery.webp` (3:4) | Sign-in panel |
+| `home-delivery.webp` (4:3) | Step 3, guarantee banner |
+| `macro-wide.webp` (16:9) | The close-up that fills the screen on the home page. Sharpest at its centre. |
+| `macro-thuja.webp`, `macro-bougainvillea.webp`, `macro-monstera.webp` (3:4) | Beside it on the home page; the plant finder's panel |
+| `home-interior.webp` (1:1) | Plant finder |
+| `auth-foliage.webp` (3:4) | Footer texture |

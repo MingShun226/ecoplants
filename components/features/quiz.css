@@ -1,0 +1,94 @@
+/* ============================================================================
+   THE PLANT FINDER
+
+   Only what utilities cannot say: the little movements inside an answer's
+   picture, which play while its tile is pointed at or focused. At rest every
+   picture is still and complete.
+   ------------------------------------------------------------------------- */
+
+/* SVG parts turn about their own box, not the drawing's corner. */
+.q-sway,
+.q-drop {
+  transform-box: fill-box;
+}
+.q-sway {
+  transform-origin: 50% 100%;
+}
+.q-drop {
+  transform-origin: 50% 50%;
+}
+
+.q-tile:hover .q-sway,
+.q-tile:focus-visible .q-sway {
+  animation: q-sway 2.2s ease-in-out infinite;
+}
+.q-tile:hover .q-spin,
+.q-tile:focus-visible .q-spin {
+  animation: q-spin 9s linear infinite;
+}
+.q-tile:hover .q-drop,
+.q-tile:focus-visible .q-drop {
+  animation: q-drop 1.1s var(--ease-out-refined) backwards;
+}
+.q-tile:hover .q-bob,
+.q-tile:focus-visible .q-bob {
+  animation: q-bob 1.4s ease-in-out infinite;
+}
+.q-tile:hover .q-turn,
+.q-tile:focus-visible .q-turn {
+  animation: q-spin 5s linear infinite;
+}
+.q-tile:hover .q-drift,
+.q-tile:focus-visible .q-drift {
+  animation: q-drift 1.6s ease-in-out infinite;
+}
+
+@keyframes q-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+@keyframes q-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes q-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-9px) scale(0.6);
+  }
+}
+@keyframes q-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7%);
+  }
+}
+@keyframes q-drift {
+  0%,
+  100% {
+    transform: translateX(-4%);
+  }
+  50% {
+    transform: translateX(4%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-tile .q-sway,
+  .q-tile .q-spin,
+  .q-tile .q-drop,
+  .q-tile .q-bob,
+  .q-tile .q-turn,
+  .q-tile .q-drift {
+    animation: none;
+  }
+}

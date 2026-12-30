@@ -1,35 +1,67 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, PawPrint, RotateCcw, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Droplet,
+  Minus,
+  PawPrint,
+  RotateCcw,
+  Ruler,
+  Snowflake,
+  Sprout,
+  Sun,
+  TriangleAlert,
+} from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { DisplayHeading } from "@/components/brand/display-heading";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlantImage } from "@/components/brand/plant-image";
 import { RuledEyebrow } from "@/components/brand/primitives";
-import { CareLine, PetSafetyBadge } from "@/components/features/care";
+import { LightIcon, PetSafetyBadge } from "@/components/features/care";
+import { QuizScene } from "@/components/features/quiz-scenes";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { avoidList, quizQuestions, scoreQuiz, type QuizAnswers } from "@/lib/data/quiz";
+import { lightKeys, waterKeys } from "@/lib/data/facets";
+import {
+  avoidList,
+  type FitAspect,
+  type QuizAnswers,
+  type QuizMatch,
+  quizQuestions,
+  scoreQuiz,
+} from "@/lib/data/quiz";
 import { recordQuizResponse } from "@/lib/data/quiz-actions";
-import { toMajor } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
-import macroBougainvillea from "@/public/images/macro-bougainvillea.webp";
+import { toMajor } from "@/lib/utils/format";
 import macroMonstera from "@/public/images/macro-monstera.webp";
 import macroThuja from "@/public/images/macro-thuja.webp";
+import macroWide from "@/public/images/macro-wide.webp";
 import { fromPriceSen, type Product } from "@/types/catalog";
+import "./quiz.css";
 
-/** The panel's photograph changes every other question — three leaves, six steps. */
-const PANEL_IMAGES = [macroMonstera, macroThuja, macroBougainvillea];
+/** The leaf behind the stage changes every other question — three leaves, six steps. */
+const STAGE_IMAGES = [macroMonstera, macroThuja, macroWide];
 
-const LETTERS = ["A", "B", "C", "D", "E", "F"];
-
+/**
+ * The plant finder.
+ *
+ * One stage, as tall as the window under the header, so the page is the
+ * question and nothing else — no footer showing beneath it. A question is a
+ * line of words and a row of pictures: each answer is a tile with a drawing of
+ * what it means (see quiz-scenes.tsx), so it can be chosen by looking.
+ *
+ * The results open on the same stage: the best match at full height, its
+ * photograph whole, and how it fits shown as a row of marks, one for each
+ * thing that was asked. The answers are drawn again underneath; pressing one
+ * goes back to that question alone and returns with the new result.
+ */
 export function PlantQuiz({ products }: { products: Product[] }) {
   const t = useTranslations("quiz");
   const tn = useTranslations("nav");
-  const th = useTranslations("home");
   const ta = useTranslations("actions");
   const searchParams = useSearchParams();
 
@@ -54,16 +86,40 @@ export function PlantQuiz({ products }: { products: Product[] }) {
   // Read once, at mount. Later URL changes are this component's own doing.
   const [step, setStep] = useState(seeded ? 1 : 0);
   const [answers, setAnswers] = useState<QuizAnswers>(seeded ?? {});
+  /** Back from the results to change one answer: the next choice returns there. */
+  const [revising, setRevising] = useState(false);
+  const advancing = useRef(false);
 
   const total = quizQuestions.length;
   const done = step >= total;
-  const question = quizQuestions[step];
+  const question = quizQuestions[Math.min(step, total - 1)];
 
-  const choose = (value: string) => {
-    setAnswers((prev) => ({ ...prev, [question.id]: value }));
-    // A short beat before advancing so the selection is visible.
-    window.setTimeout(() => setStep((s) => s + 1), 220);
-  };
+  const choose = useCallback(
+    (value: string) => {
+      if (advancing.current) return;
+      advancing.current = true;
+      setAnswers((prev) => ({ ...prev, [question.id]: value }));
+      // A short beat before advancing so the selection is visible.
+      window.setTimeout(() => {
+        advancing.current = false;
+        setStep((s) => (revising ? total : s + 1));
+        setRevising(false);
+      }, 240);
+    },
+    [question.id, revising, total],
+  );
+
+  // The number keys pick an answer: 1 for the first tile, and so on.
+  useEffect(() => {
+    if (done) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const option = question.options[Number(e.key) - 1];
+      if (option) choose(option.value);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [choose, done, question]);
 
   if (done) {
     return (
@@ -72,198 +128,291 @@ export function PlantQuiz({ products }: { products: Product[] }) {
         answers={answers}
         onRestart={() => {
           setAnswers({});
+          setRevising(false);
           setStep(0);
+        }}
+        onRevise={(index) => {
+          setRevising(true);
+          setStep(index);
         }}
       />
     );
   }
 
-  const imageIndex = Math.floor(step / 2) % PANEL_IMAGES.length;
-
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-12 xl:gap-20">
-      {/* ------------------------------------------------------------ panel */}
-      {/* What this is and how far along you are, held still while the question
-          beside it changes. On a phone it is a short band above the question;
-          from `lg` it is a tall panel that stays put as the options scroll. */}
-      <aside className="on-forest relative isolate flex flex-col justify-between gap-8 overflow-hidden rounded-[1.5rem] p-6 md:rounded-[1.75rem] md:p-9 lg:sticky lg:top-28 lg:min-h-[min(40rem,calc(100svh-9rem))] lg:self-start lg:p-11">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-          {/* All three are mounted and cross-fade, so the next one is already
-              decoded when its turn comes. */}
-          {PANEL_IMAGES.map((src, i) => (
-            <Image
-              key={src.src}
-              src={src}
-              alt=""
-              fill
-              preload={i === 0}
-              placeholder="blur"
-              sizes="(min-width: 1024px) 44vw, 92vw"
-              className={cn(
-                "object-cover transition-opacity duration-[900ms] ease-refined",
-                i === imageIndex ? "opacity-100" : "opacity-0",
-              )}
-            />
+    <Stage image={Math.floor(step / 2) % STAGE_IMAGES.length}>
+      {/* ------------------------------------------------------------- where */}
+      <div className="flex items-center gap-4 md:gap-8">
+        <RuledEyebrow
+          className="shrink-0 text-[var(--shop-butter)]"
+          ruleClassName="hidden bg-[var(--shop-butter)] sm:block"
+        >
+          {tn("quiz")}
+        </RuledEyebrow>
+
+        {/* One bar per question, filled up to and including the one on screen
+            — an empty track on question one reads as broken rather than as
+            "not started". */}
+        <div
+          className="mx-auto flex w-full max-w-md gap-1.5"
+          role="progressbar"
+          aria-valuenow={step + 1}
+          aria-valuemin={1}
+          aria-valuemax={total}
+          aria-label={t("stepLabel", { step: step + 1, total })}
+        >
+          {quizQuestions.map((q, i) => (
+            <span key={q.id} className="h-1 flex-1 overflow-hidden rounded-full bg-ink-50/18">
+              <span
+                className={cn(
+                  "block h-full origin-left rounded-full bg-[var(--shop-butter)] transition-transform duration-700 ease-refined",
+                  i <= step ? "scale-x-100" : "scale-x-0",
+                )}
+              />
+            </span>
           ))}
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--shop-forest)] via-[var(--shop-forest)]/80 via-45% to-[var(--shop-forest)]/35" />
         </div>
 
-        <div className="flex items-center justify-between gap-4">
-          <RuledEyebrow className="text-[var(--shop-butter)]" ruleClassName="bg-[var(--shop-butter)]">
-            {tn("quiz")}
-          </RuledEyebrow>
-          <p className="numeric rounded-full bg-ink-50/12 px-3 py-1 text-[12px] font-semibold tracking-[0.08em] text-ink-50 backdrop-blur-sm">
-            {String(step + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}
-          </p>
-        </div>
+        <p className="numeric shrink-0 text-[12.5px] font-semibold tracking-[0.14em] text-text-tertiary">
+          <b className="font-semibold text-ink-50">{String(step + 1).padStart(2, "0")}</b> /{" "}
+          {String(total).padStart(2, "0")}
+        </p>
+      </div>
 
-        <div>
-          <DisplayHeading
-            as="p"
-            lead={th("finderHeading")}
-            accent={th("finderHeadingAccent")}
-            size="md"
-            className="hidden font-display lg:block"
-            accentClassName="whitespace-nowrap"
-          />
-          <p className="mt-5 hidden max-w-md text-[15px] leading-relaxed text-text-secondary lg:block">
-            {th("quizLead")}
-          </p>
-
-          {/* One bar per question. Filled up to and including the one on
-              screen — an empty track on question one reads as broken rather
-              than as "not started". */}
-          <div
-            className="flex gap-1.5 lg:mt-9"
-            role="progressbar"
-            aria-valuenow={step + 1}
-            aria-valuemin={1}
-            aria-valuemax={total}
-            aria-label={t("stepLabel", { step: step + 1, total })}
-          >
-            {quizQuestions.map((q, i) => (
-              <span key={q.id} className="h-1 flex-1 overflow-hidden rounded-full bg-ink-50/18">
-                <span
-                  className={cn(
-                    "block h-full origin-left rounded-full bg-[var(--shop-butter)] transition-transform duration-700 ease-refined",
-                    i <= step ? "scale-x-100" : "scale-x-0",
-                  )}
-                />
-              </span>
-            ))}
-          </div>
-        </div>
-      </aside>
-
-      {/* --------------------------------------------------------- question */}
+      {/* ---------------------------------------------------------- question */}
       {/* Keyed on the step, so each question mounts fresh and its entrance
           replays. The animations are CSS keyframes; nothing here is hidden
           waiting for script. */}
-      <div key={step} className="step-in flex flex-col lg:py-8">
-        <p className="text-[12px] font-semibold uppercase tracking-[0.18em] text-clay-700">
-          {t("stepLabel", { step: step + 1, total })}
-        </p>
-        <h1 className="mt-4 text-[clamp(1.75rem,1.25rem+1.9vw,2.75rem)] leading-[1.08]">
+      <div
+        key={step}
+        className="step-in flex flex-1 flex-col items-center justify-center py-7 text-center md:py-10"
+      >
+        <h1 className="max-w-3xl text-balance text-[clamp(1.75rem,1.05rem+2.7vw,3.5rem)] leading-[1.05]">
           {t(question.questionKey)}
         </h1>
-        {question.helpKey ? (
-          <p className="mt-4 max-w-xl text-[15.5px] leading-relaxed text-text-secondary">
-            {t(question.helpKey)}
-          </p>
-        ) : null}
 
-        <div className="mt-8 flex flex-col gap-3">
+        {/* A list of rows on a phone, a row of tiles from `lg`. */}
+        <div
+          className="mt-7 grid w-full max-w-xl grid-cols-1 gap-3 md:mt-11 lg:max-w-none lg:justify-center lg:gap-5 lg:[grid-template-columns:repeat(var(--n),minmax(0,17.5rem))]"
+          style={{ "--n": question.options.length } as React.CSSProperties}
+        >
           {question.options.map((option, i) => {
             const selected = answers[question.id] === option.value;
             return (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => choose(option.value)}
-                aria-pressed={selected}
-                style={{ animationDelay: `${0.08 + i * 0.06}s` }}
-                className={cn(
-                  "rise-in group flex w-full items-center gap-4 rounded-[1.25rem] border px-4 py-4 text-left transition-[border-color,background-color,box-shadow] duration-300 ease-refined sm:px-5",
-                  selected
-                    ? "border-[var(--shop-green)] bg-leaf-50 shadow-[0_0_0_4px_color-mix(in_oklch,var(--shop-green)_14%,transparent)]"
-                    : "border-border-subtle bg-surface hover:border-[var(--shop-green)] hover:shadow-[0_10px_30px_-18px_oklch(0.3_0.06_152/0.55)]",
-                )}
-              >
-                <span
-                  aria-hidden="true"
+              <div key={option.value} className="rise-in" style={{ animationDelay: `${0.1 + i * 0.07}s` }}>
+                <button
+                  type="button"
+                  onClick={() => choose(option.value)}
+                  aria-pressed={selected}
                   className={cn(
-                    "flex size-10 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold transition-colors duration-300",
+                    "q-tile group relative flex size-full items-center gap-4 rounded-[1.25rem] bg-ink-50 p-2.5 pr-4 text-left text-ink-950 outline-none transition-[transform,box-shadow] duration-500 ease-refined",
+                    "shadow-[0_1.5rem_2.5rem_-1.5rem_oklch(0.08_0.03_150/0.9)] hover:-translate-y-1.5 focus-visible:-translate-y-1.5",
+                    "lg:flex-col lg:items-stretch lg:gap-0 lg:rounded-[1.6rem] lg:p-3 lg:pb-6 lg:text-center",
                     selected
-                      ? "bg-[var(--shop-green)] text-ink-50"
-                      : "bg-surface-sunken text-text-secondary group-hover:bg-[var(--shop-sage)] group-hover:text-[var(--shop-green-deep)]",
+                      ? "ring-[3px] ring-[var(--shop-butter)]"
+                      : "ring-0 focus-visible:ring-[3px] focus-visible:ring-[var(--shop-butter)]",
                   )}
                 >
-                  {selected ? <Check className="size-4" strokeWidth={3} /> : LETTERS[i]}
-                </span>
-
-                <span className="min-w-0 flex-1">
-                  <span className="block font-display text-[17px] leading-snug">
-                    {t(option.labelKey)}
-                  </span>
-                  {option.hintKey ? (
-                    <span className="mt-0.5 block text-[13.5px] leading-relaxed text-text-tertiary">
-                      {t(option.hintKey)}
+                  <span className="relative block aspect-[4/3] w-[6.5rem] shrink-0 overflow-hidden rounded-[0.9rem] bg-[var(--color-leaf-100)] sm:w-32 lg:w-full lg:rounded-[1.15rem]">
+                    <QuizScene id={question.id} value={option.value} />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "absolute right-1.5 top-1.5 size-6 items-center justify-center rounded-full text-[11px] font-semibold transition-colors duration-300 lg:right-2.5 lg:top-2.5 lg:size-7",
+                        // The number is the key to press, so it is only
+                        // printed where there is a keyboard to press it on.
+                        selected
+                          ? "flex bg-[var(--shop-green)] text-ink-50"
+                          : "hidden bg-ink-50/85 text-[var(--shop-green-deep)] lg:flex",
+                      )}
+                    >
+                      {selected ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
                     </span>
-                  ) : null}
-                </span>
+                  </span>
 
-                <ArrowRight
-                  className="size-4 shrink-0 -translate-x-1 text-[var(--shop-green)] opacity-0 transition-all duration-300 ease-refined group-hover:translate-x-0 group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-              </button>
+                  <span className="min-w-0 flex-1 lg:mt-4 lg:px-1">
+                    <span className="block font-display text-[17px] leading-snug lg:text-[19px]">
+                      {t(option.labelKey)}
+                    </span>
+                    {option.hintKey ? (
+                      <span className="mt-0.5 block text-[13px] leading-snug text-ink-950/60 lg:mt-1 lg:text-[13.5px]">
+                        {t(option.hintKey)}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </div>
             );
           })}
         </div>
+      </div>
 
-        {step > 0 ? (
-          <Button
-            variant="ghost"
-            className="group mt-6 w-fit"
-            onClick={() => setStep((s) => s - 1)}
+      {/* -------------------------------------------------------------- back */}
+      <div className="flex min-h-11 items-center">
+        {step > 0 || revising ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (revising) {
+                setRevising(false);
+                setStep(total);
+              } else {
+                setStep((s) => s - 1);
+              }
+            }}
+            className="group inline-flex items-center gap-2 rounded-full border border-ink-50/25 py-2.5 pl-3.5 pr-5 text-[13.5px] font-semibold transition-colors duration-300 hover:border-ink-50 hover:bg-ink-50 hover:text-[var(--shop-forest)]"
           >
             <ArrowLeft
               className="size-4 transition-transform duration-300 ease-refined group-hover:-translate-x-0.5"
               aria-hidden="true"
             />
             {ta("back")}
-          </Button>
+          </button>
         ) : null}
       </div>
-    </div>
+    </Stage>
   );
 }
 
-/** Why it fits, then what to watch for — the same list on every card. */
-function MatchNotes({ match }: { match: ReturnType<typeof scoreQuiz>[number] }) {
-  const t = useTranslations("quiz");
-
+/**
+ * The stage: forest green, a leaf behind it, and as tall as the window under
+ * the header — 4rem of it on a phone, 7rem with the announcement bar above.
+ */
+function Stage({ image, children }: { image: number; children: ReactNode }) {
   return (
-    <ul className="space-y-2.5 text-[14.5px] leading-snug">
-      {match.reasons.map((reason) => (
-        <li key={reason} className="flex gap-3 text-text-secondary">
-          <span
-            aria-hidden="true"
-            className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--shop-sage)] text-[var(--shop-green-deep)]"
-          >
-            <Check className="size-3" strokeWidth={3} />
-          </span>
-          {t(reason)}
-        </li>
-      ))}
+    <section className="on-forest relative isolate overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+        {/* All three are mounted and cross-fade, so the next one is already
+            decoded when its turn comes. */}
+        {STAGE_IMAGES.map((src, i) => (
+          <Image
+            key={src.src}
+            src={src}
+            alt=""
+            fill
+            preload={i === 0}
+            quality={60}
+            sizes="100vw"
+            className={cn(
+              "object-cover transition-opacity duration-[1100ms] ease-refined",
+              i === image ? "opacity-100" : "opacity-0",
+            )}
+          />
+        ))}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,oklch(0.2_0.04_154/0.93),oklch(0.21_0.04_154/0.8)_45%,oklch(0.17_0.04_154/0.95))]" />
+      </div>
+      <div className="container-page flex min-h-[calc(100svh-4rem)] flex-col py-5 md:min-h-[calc(100svh-7rem)] md:py-8">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const FIT_ORDER: FitAspect[] = ["light", "water", "care", "size", "aircon", "pets"];
+const FIT_ICON = {
+  light: Sun,
+  water: Droplet,
+  care: Sprout,
+  size: Ruler,
+  aircon: Snowflake,
+  pets: PawPrint,
+} as const;
+const FIT_LABEL = {
+  light: "fitLight",
+  water: "fitWater",
+  care: "fitCare",
+  size: "fitSize",
+  aircon: "fitAircon",
+  pets: "fitPets",
+} as const;
+const FIT_WORD = { good: "fitGood", ok: "fitOk", watch: "fitWatch" } as const;
+
+/**
+ * How a plant fits, one mark for each thing that was asked: a tick where it
+ * suits, a dash where it is near enough, a warning where it will need
+ * watching. The sentence behind each warning is printed by `Cautions`.
+ */
+function FitRow({ fit, dark }: { fit: QuizMatch["fit"]; dark?: boolean }) {
+  const t = useTranslations("quiz");
+  return (
+    <ul className={cn("flex flex-wrap", dark ? "gap-x-5 gap-y-4 md:gap-x-7" : "gap-x-2.5 gap-y-3 sm:gap-x-4")}>
+      {FIT_ORDER.map((aspect) => {
+        const level = fit[aspect];
+        if (!level) return null;
+        const Icon = FIT_ICON[aspect];
+        return (
+          <li key={aspect} className="flex flex-col items-center gap-2 text-center">
+            <span
+              className={cn(
+                "relative flex items-center justify-center rounded-full border",
+                dark ? "size-14 md:size-16" : "size-9 sm:size-11",
+                level === "watch"
+                  ? dark
+                    ? "border-clay-400/80 bg-clay-500/20 text-clay-200"
+                    : "border-clay-300 bg-clay-50 text-clay-700"
+                  : level === "good"
+                    ? dark
+                      ? "border-[var(--shop-butter)]/55 bg-ink-50/8 text-ink-50"
+                      : "border-leaf-300 bg-leaf-50 text-[var(--shop-green-deep)]"
+                    : dark
+                      ? "border-ink-50/22 text-ink-50/65"
+                      : "border-border-default text-text-tertiary",
+              )}
+            >
+              <Icon
+                className={dark ? "size-6 md:size-7" : "size-4 sm:size-5"}
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full",
+                  level === "watch"
+                    ? "bg-clay-500 text-ink-50"
+                    : level === "good"
+                      ? "bg-[var(--shop-butter)] text-[var(--shop-forest)]"
+                      : dark
+                        ? "bg-ink-50/25 text-ink-50"
+                        : "bg-border-default text-text-secondary",
+                )}
+              >
+                {level === "watch" ? (
+                  <TriangleAlert className="size-3" strokeWidth={2.5} />
+                ) : level === "good" ? (
+                  <Check className="size-3" strokeWidth={3.5} />
+                ) : (
+                  <Minus className="size-3" strokeWidth={3} />
+                )}
+              </span>
+            </span>
+            <span
+              className={cn(
+                "font-semibold uppercase",
+                dark
+                  ? "text-[11.5px] tracking-[0.12em] text-text-secondary"
+                  : "text-[10px] tracking-[0.06em] text-text-tertiary sm:text-[11.5px] sm:tracking-[0.12em]",
+              )}
+            >
+              {t(FIT_LABEL[aspect])}
+              <span className="sr-only">: {t(FIT_WORD[level])}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What to watch for, said plainly. The ticks need no sentence; these do. */
+function Cautions({ match, dark }: { match: QuizMatch; dark?: boolean }) {
+  const t = useTranslations("quiz");
+  if (match.cautions.length === 0) return null;
+  return (
+    <ul className="space-y-2 text-[14px] leading-snug">
       {match.cautions.map((caution) => (
-        <li key={caution} className="flex gap-3 text-clay-800">
-          <span
-            aria-hidden="true"
-            className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-clay-100 text-clay-700"
-          >
-            <TriangleAlert className="size-3" strokeWidth={2.5} />
-          </span>
+        <li key={caution} className={cn("flex gap-2.5", dark ? "text-clay-200" : "text-clay-800")}>
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
           {t(caution)}
         </li>
       ))}
@@ -275,14 +424,17 @@ function Results({
   products,
   answers,
   onRestart,
+  onRevise,
 }: {
   products: Product[];
   answers: QuizAnswers;
   onRestart: () => void;
+  onRevise: (index: number) => void;
 }) {
   const t = useTranslations("quiz");
   const ta = useTranslations("actions");
   const tp = useTranslations("product");
+  const tat = useTranslations("attributes");
   const format = useFormatter();
   const locale = useLocale() as Locale;
 
@@ -305,109 +457,163 @@ function Results({
     );
   }, [answers, matches, locale]);
 
+  /** What was answered, drawn again; each one goes back to its question. */
+  const recap = (
+    <section className="container-page py-12 md:py-16">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 className="text-[clamp(1.375rem,1.15rem+0.8vw,1.75rem)]">{t("answersHeading")}</h2>
+        <p className="text-[13.5px] text-text-tertiary">{t("answersHint")}</p>
+      </div>
+      <ul className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-6 md:gap-4">
+        {quizQuestions.map((question, index) => {
+          const option = question.options.find((o) => o.value === answers[question.id]);
+          if (!option) return null;
+          return (
+            <li key={question.id}>
+              <button
+                type="button"
+                onClick={() => onRevise(index)}
+                aria-label={`${t(question.questionKey)} ${t(option.labelKey)}`}
+                className="q-tile group flex w-full flex-col gap-2.5 rounded-[1.1rem] border border-border-subtle bg-surface p-2 pb-3 text-center transition-[border-color,transform,box-shadow] duration-300 ease-refined hover:-translate-y-1 hover:border-[var(--shop-green)] hover:shadow-[0_14px_30px_-20px_oklch(0.3_0.06_152/0.6)]"
+              >
+                <span className="relative block aspect-[4/3] w-full overflow-hidden rounded-[0.8rem] bg-[var(--color-leaf-100)]">
+                  <QuizScene id={question.id} value={option.value} />
+                </span>
+                <span className="px-1 text-[13px] font-semibold leading-tight">
+                  {t(option.labelKey)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
   if (matches.length === 0) {
     return (
-      <div className="step-in mx-auto flex max-w-xl flex-col items-center rounded-[1.75rem] border border-border-subtle bg-surface px-7 py-14 text-center md:py-20">
-        <span className="flex size-14 items-center justify-center rounded-full bg-[var(--shop-sage)] text-[var(--shop-green-deep)]">
-          <RotateCcw className="size-6" aria-hidden="true" />
-        </span>
-        <DisplayHeading as="h1" lead={t("noneTitle")} size="sm" className="mt-7" />
-        <p className="mt-4 text-[15.5px] leading-relaxed text-text-secondary">{t("noneBody")}</p>
-        <Button size="lg" className="mt-9" onClick={onRestart}>
-          {ta("startAgain")}
-        </Button>
-      </div>
+      <>
+        <Stage image={2}>
+          <div className="step-in m-auto flex max-w-xl flex-col items-center py-10 text-center">
+            <span className="flex size-16 items-center justify-center rounded-full bg-ink-50/10 text-[var(--shop-butter)]">
+              <Sprout className="size-7" strokeWidth={1.6} aria-hidden="true" />
+            </span>
+            <h1 className="mt-7 text-balance text-[clamp(1.75rem,1.2rem+2.2vw,3rem)] leading-[1.06]">
+              {t("noneTitle")}
+            </h1>
+            <p className="mt-4 text-[15.5px] leading-relaxed text-text-secondary">{t("noneBody")}</p>
+            <button
+              type="button"
+              onClick={onRestart}
+              className="mt-9 inline-flex items-center gap-2.5 rounded-full bg-ink-50 px-7 py-3.5 text-[15px] font-semibold text-[var(--shop-forest)] transition-colors duration-300 hover:bg-[var(--shop-butter)]"
+            >
+              <RotateCcw className="size-4" aria-hidden="true" />
+              {ta("startAgain")}
+            </button>
+          </div>
+        </Stage>
+        {recap}
+      </>
     );
   }
 
   const [best, ...others] = matches;
   const money = (product: Product) => format.number(toMajor(fromPriceSen(product)), "currency");
-
   const bestTr = best.product.t[locale];
+  const bestHref = `/plants/${bestTr.slug}`;
 
   return (
-    <div className="step-in">
-      {/* ----------------------------------------------------------- header */}
-      <div className="flex flex-col items-start gap-5">
-        <RuledEyebrow>{t("resultsEyebrow")}</RuledEyebrow>
-        <DisplayHeading
-          as="h1"
-          lead={
-            matches.length === 1
-              ? t("resultsHeadingOne")
-              : t("resultsHeading", { count: matches.length })
-          }
-          accent={matches.length === 1 ? undefined : t("resultsHeadingAccent")}
-          size="lg"
-        />
-        <p className="max-w-2xl text-[16px] leading-relaxed text-text-secondary">
-          {t("resultsLead")}
-        </p>
-      </div>
-
+    <>
       {/* ------------------------------------------------------- best match */}
-      {/* The answer to the question the visitor came with, given the room of a
-          product page rather than a third of a row. */}
-      <article className="mt-10 grid overflow-hidden rounded-[1.75rem] border border-border-subtle bg-surface md:mt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <Link
-          href={`/plants/${bestTr.slug}`}
-          className="group relative block aspect-[4/3] overflow-hidden bg-surface-sunken lg:aspect-auto lg:min-h-[32rem]"
-        >
-          <PlantImage
-            product={best.product}
-            priority
-            sizes="(max-width: 1024px) 100vw, 42vw"
-            className="transition-transform duration-[1100ms] ease-refined group-hover:scale-[1.04]"
-          />
-          <span className="absolute left-4 top-4 rounded-full bg-[var(--shop-green)] px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-50">
-            {t("bestMatch")}
-          </span>
-        </Link>
-
-        <div className="flex flex-col p-7 md:p-10 xl:p-14">
-          <CareLine attributes={best.product.attributes} />
-
-          <h2 className="mt-3 text-[clamp(1.875rem,1.4rem+1.6vw,2.75rem)] leading-[1.05]">
-            <Link href={`/plants/${bestTr.slug}`} className="link-draw">
-              {bestTr.name}
-            </Link>
-          </h2>
-          {/* Several plants here are sold under their botanical name, and
-              printing it twice is noise. */}
-          {best.product.nameBotanical.toLowerCase() !== bestTr.name.toLowerCase() ? (
-            <p className="mt-1.5 text-[14.5px] italic text-text-tertiary">
-              {best.product.nameBotanical}
-            </p>
-          ) : null}
-
-          <p className="numeric mt-5 font-display text-2xl">
-            <span className="mr-1.5 font-sans text-[13px] font-normal tracking-normal text-text-tertiary">
-              {tp("from")}
-            </span>
-            {money(best.product)}
-          </p>
-
-          <div className="mt-7 border-t border-border-subtle pt-7">
-            <MatchNotes match={best} />
+      {/* The answer to the question the visitor came with, on the stage they
+          answered it on. The photograph is held at its own 4:5 in the arch, so
+          none of the plant is cut off whatever the window's shape. */}
+      <Stage image={2}>
+        <div className="step-in grid flex-1 content-center items-center gap-x-10 gap-y-7 py-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-x-16 xl:gap-x-24">
+          <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
+            <RuledEyebrow className="text-[var(--shop-butter)]" ruleClassName="bg-[var(--shop-butter)]">
+              {t("bestMatch")}
+              <span aria-hidden="true" className="size-1 rounded-full bg-ink-50/40" />
+              <span className="text-[12.5px] font-normal normal-case tracking-normal text-text-secondary">
+                {matches.length === 1
+                  ? t("resultsHeadingOne")
+                  : `${t("resultsHeading", { count: matches.length })} ${t("resultsHeadingAccent")}`}
+              </span>
+            </RuledEyebrow>
+            <h1 className="mt-5 text-balance text-[clamp(2.5rem,1.3rem+4.6vw,5.5rem)] leading-[0.98]">
+              <Link href={bestHref} className="link-draw">
+                {bestTr.name}
+              </Link>
+            </h1>
+            {/* Several plants here are sold under their botanical name, and
+                printing it twice is noise. */}
+            {best.product.nameBotanical.toLowerCase() !== bestTr.name.toLowerCase() ? (
+              <p className="display-accent mt-2 text-[clamp(1.15rem,1rem+0.7vw,1.6rem)]">
+                {best.product.nameBotanical}
+              </p>
+            ) : null}
           </div>
 
-          <div className="mt-auto pt-9">
-            <Button asChild size="lg" className="group w-full sm:w-auto">
-              <Link href={`/plants/${bestTr.slug}`}>
+          <div className="relative mx-auto w-[min(72vw,19rem)] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:w-auto lg:self-center">
+            <Link
+              href={bestHref}
+              aria-label={bestTr.name}
+              className="group relative block aspect-[4/5] overflow-hidden rounded-[50%_50%_1.5rem_1.5rem/40%_40%_1.5rem_1.5rem] bg-surface-sunken shadow-[0_3rem_5rem_-2.5rem_oklch(0.06_0.03_150/0.95)] lg:h-[min(64svh,38rem)]"
+            >
+              <PlantImage
+                product={best.product}
+                priority
+                sizes="(max-width: 1024px) 72vw, 32rem"
+                className="transition-transform duration-[1200ms] ease-refined group-hover:scale-[1.04]"
+              />
+            </Link>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-2.5 rounded-[50%_50%_2rem_2rem/40%_40%_2rem_2rem] border border-[var(--shop-butter)]/35"
+            />
+            {/* What it wants, hung on the arch. */}
+            <span className="absolute -left-3 bottom-[22%] flex items-center gap-2 rounded-full bg-ink-50 py-2 pl-2.5 pr-4 text-[12.5px] font-semibold text-[var(--shop-forest)] shadow-overlay sm:-left-8">
+              <span className="flex size-7 items-center justify-center rounded-full bg-[var(--shop-butter)]">
+                <LightIcon level={best.product.attributes.light} className="size-4" />
+              </span>
+              {tat(lightKeys[best.product.attributes.light])}
+            </span>
+            <span className="absolute -right-3 top-[30%] flex items-center gap-2 rounded-full bg-ink-50 py-2 pl-2.5 pr-4 text-[12.5px] font-semibold text-[var(--shop-forest)] shadow-overlay sm:-right-8">
+              <span className="flex size-7 items-center justify-center rounded-full bg-[oklch(0.9_0.05_235)]">
+                <Droplet className="size-4" aria-hidden="true" />
+              </span>
+              {tat(waterKeys[best.product.attributes.water])}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-7 lg:col-start-1 lg:row-start-2 lg:self-start">
+            <FitRow fit={best.fit} dark />
+            <Cautions match={best} dark />
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+              <Link
+                href={bestHref}
+                className="sheen group inline-flex items-center gap-3 rounded-full bg-ink-50 py-2 pl-7 pr-2 text-[15px] font-semibold text-[var(--shop-forest)] transition-colors duration-300 hover:bg-[var(--shop-butter)]"
+              >
                 {ta("viewDetails")}
-                <ArrowRight
-                  className="size-4 transition-transform duration-300 ease-refined group-hover:translate-x-1"
-                  aria-hidden="true"
-                />
+                <span className="flex size-10 items-center justify-center rounded-full bg-[var(--shop-green)] text-ink-50 transition-transform duration-500 ease-refined group-hover:translate-x-0.5">
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </span>
               </Link>
-            </Button>
+              <p className="numeric font-display text-[1.65rem] text-[var(--shop-butter)]">
+                <span className="mr-1.5 font-sans text-[13px] font-normal tracking-normal text-text-tertiary">
+                  {tp("from")}
+                </span>
+                {money(best.product)}
+              </p>
+            </div>
           </div>
         </div>
-      </article>
+      </Stage>
 
       {/* ---------------------------------------------------------- the rest */}
       {others.length > 0 ? (
-        <section className="mt-12 md:mt-16">
+        <section className="container-page pt-12 md:pt-16">
           <h2 className="text-[clamp(1.375rem,1.15rem+0.8vw,1.75rem)]">{t("alsoFits")}</h2>
 
           <div className="mt-6 grid gap-5 md:grid-cols-2 md:gap-6">
@@ -416,22 +622,22 @@ function Results({
               return (
                 <article
                   key={match.product.id}
-                  className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden rounded-[1.5rem] border border-border-subtle bg-surface"
+                  className="flex gap-5 rounded-[1.5rem] border border-border-subtle bg-surface p-4 sm:gap-7 sm:p-5"
                 >
                   <Link
                     href={`/plants/${tr.slug}`}
-                    className="group relative block min-h-[15rem] overflow-hidden bg-surface-sunken"
+                    aria-label={tr.name}
+                    className="group relative block aspect-[4/5] w-[34%] shrink-0 self-start overflow-hidden rounded-[50%_50%_1rem_1rem/40%_40%_1rem_1rem] bg-surface-sunken sm:w-44"
                   >
                     <PlantImage
                       product={match.product}
-                      sizes="(max-width: 768px) 40vw, 20vw"
+                      sizes="(max-width: 640px) 34vw, 11rem"
                       className="transition-transform duration-[1100ms] ease-refined group-hover:scale-[1.05]"
                     />
                   </Link>
 
-                  <div className="flex flex-col p-5 sm:p-6">
-                    <CareLine attributes={match.product.attributes} />
-                    <h3 className="mt-2 text-xl leading-tight">
+                  <div className="flex min-w-0 flex-1 flex-col py-1">
+                    <h3 className="text-[clamp(1.25rem,1.1rem+0.6vw,1.6rem)] leading-tight">
                       <Link href={`/plants/${tr.slug}`} className="link-draw">
                         {tr.name}
                       </Link>
@@ -443,16 +649,25 @@ function Results({
                       {money(match.product)}
                     </p>
 
+                    <div className="mt-5">
+                      <FitRow fit={match.fit} />
+                    </div>
                     <div className="mt-4">
-                      <MatchNotes match={match} />
+                      <Cautions match={match} />
                     </div>
 
                     {/* Cards stretch to the taller of the pair, so the action is
                         pinned to the bottom instead of floating wherever the
                         list happens to end. */}
                     <div className="mt-auto pt-5">
-                      <Button asChild variant="outline" className="w-full">
-                        <Link href={`/plants/${tr.slug}`}>{ta("viewDetails")}</Link>
+                      <Button asChild variant="outline" className="group">
+                        <Link href={`/plants/${tr.slug}`}>
+                          {ta("viewDetails")}
+                          <ArrowRight
+                            className="size-4 transition-transform duration-300 ease-refined group-hover:translate-x-1"
+                            aria-hidden="true"
+                          />
+                        </Link>
                       </Button>
                     </div>
                   </div>
@@ -463,35 +678,36 @@ function Results({
         </section>
       ) : null}
 
+      {recap}
+
       {/* ------------------------------------------------------------- avoid */}
       {avoid.length > 0 ? (
-        <div className="mt-12 rounded-[1.5rem] border border-clay-200 bg-clay-50 p-6 md:mt-16 md:p-9">
-          <h2 className="flex items-center gap-3 text-xl">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-clay-100 text-clay-700">
-              <PawPrint className="size-5" aria-hidden="true" />
-            </span>
-            {t("avoidHeading")}
-          </h2>
-          <p className="mt-4 max-w-2xl text-[14.5px] leading-relaxed text-text-secondary">
-            {t("avoidBody")}
-          </p>
-          <ul className="mt-5 flex flex-wrap gap-2">
-            {avoid.map((product) => (
-              <li key={product.id}>
-                <Link
-                  href={`/plants/${product.t[locale].slug}`}
-                  className="inline-flex items-center gap-2.5 rounded-full border border-border-default bg-surface px-4 py-2 text-sm text-text-secondary transition-colors hover:border-clay-400 hover:text-text-primary"
-                >
-                  {product.t[locale].name}
-                  <PetSafetyBadge petSafe={false} />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <section className="container-page pb-12 md:pb-16">
+          <div className="rounded-[1.5rem] border border-clay-200 bg-clay-50 p-6 md:p-9">
+            <h2 className="flex items-center gap-3 text-xl">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-clay-100 text-clay-700">
+                <PawPrint className="size-5" aria-hidden="true" />
+              </span>
+              {t("avoidHeading")}
+            </h2>
+            <ul className="mt-5 flex flex-wrap gap-2">
+              {avoid.map((product) => (
+                <li key={product.id}>
+                  <Link
+                    href={`/plants/${product.t[locale].slug}`}
+                    className="inline-flex items-center gap-2.5 rounded-full border border-border-default bg-surface px-4 py-2 text-sm text-text-secondary transition-colors hover:border-clay-400 hover:text-text-primary"
+                  >
+                    {product.t[locale].name}
+                    <PetSafetyBadge petSafe={false} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
       ) : null}
 
-      <div className="mt-12 flex flex-wrap gap-3">
+      <div className="container-page flex flex-wrap gap-3 pb-[var(--spacing-section)]">
         <Button variant="outline" size="lg" className="group" onClick={onRestart}>
           <RotateCcw
             className="size-4 transition-transform duration-500 ease-refined group-hover:-rotate-90"
@@ -503,6 +719,6 @@ function Results({
           <Link href="/plants">{t("browseInstead")}</Link>
         </Button>
       </div>
-    </div>
+    </>
   );
 }

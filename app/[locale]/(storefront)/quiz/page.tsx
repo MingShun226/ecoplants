@@ -34,14 +34,19 @@ export default async function QuizPage({
   const products = browserCatalogue(await getProducts());
 
   return (
-    <div className="container-page pb-[var(--spacing-section)] pt-4 md:pt-6">
-      {/* PlantQuiz reads the hero's answer off the query string, and
-          useSearchParams suspends during prerender. Without this boundary the
-          page cannot be built statically and falls back to rendering on every
-          request — for a query param that is optional and usually absent. */}
-      <Suspense fallback={<div className="min-h-[70vh]" />}>
-        <PlantQuiz products={products} />
-      </Suspense>
-    </div>
+    // PlantQuiz reads the hero's answer off the query string, and
+    // useSearchParams suspends during prerender. Without this boundary the
+    // page cannot be built statically and falls back to rendering on every
+    // request — for a query param that is optional and usually absent.
+    //
+    // The finder lays itself out: a stage as tall as the window under the
+    // header, so the fallback holds that same space in the same green.
+    <Suspense
+      fallback={
+        <div className="min-h-[calc(100svh-4rem)] bg-[var(--shop-forest)] md:min-h-[calc(100svh-7rem)]" />
+      }
+    >
+      <PlantQuiz products={products} />
+    </Suspense>
   );
 }

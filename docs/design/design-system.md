@@ -410,7 +410,7 @@ ratio and nothing else changes.
 | `auth-nursery.webp` (3:4) | Sign-in panel |
 | `home-delivery.webp` (4:3) | Step 3, guarantee banner |
 | `vista-outdoor.webp`, `vista-indoor.webp`, `vista-flowering.webp`, `vista-all.webp` (16:9) | What each arch in the garden looks onto, by category slug. Wide, with the subject in the middle third: the arch shows only that third, the room shows all of it. |
-| `macro-wide.webp` (16:9) | The close-up that fills the screen on the home page. Sharpest at its centre. |
-| `macro-thuja.webp`, `macro-bougainvillea.webp`, `macro-monstera.webp` (3:4) | Beside it on the home page; the plant finder's panel |
+| `macro-wide.webp` (16:9) | The close-up that fills the screen on the home page. Sharpest at its centre. Also behind the plant finder's results, under a forest scrim. |
+| `macro-thuja.webp`, `macro-bougainvillea.webp`, `macro-monstera.webp` (3:4) | Beside it on the home page. Monstera and thuja also sit behind the plant finder's questions, under a forest scrim — only green ones, a coloured leaf muddies the stage. |
 | `home-interior.webp` (1:1) | Plant finder |
 | `auth-foliage.webp` (3:4) | Footer texture |

@@ -370,12 +370,17 @@ photograph.
   closes. Three constants are shared with the stylesheet and must change
   together: `VIEW_ZOOM` (`scale(1.12)` on `.g-vista-view`), `REST`
   (`inset: -8%` on `.g-room-scene`) and `VIEW_SIZES`.
-- **An arch is never moved or resized on hover.** Its box is what the walk
-  measures; hover changes light, the hairline around it and the others'
-  brightness, all of which are paint.
-- **The depth is real 3D, in CSS.** The row of arches leans with the pointer
-  in its own `perspective` while each view drifts the other way inside its
-  arch, and the rack of plants has a perspective of its own. No WebGL: the
+- **Hover is transforms and opacity only, and the link never moves.** The
+  `<a>` is the static box that is pointed at; everything seen is in
+  `.g-vista-body` inside it, which leans and takes no pointer events. Light
+  is a shade whose opacity changes, the lit hairline is a second one faded
+  in. Do not animate `filter`, `box-shadow`, `inset` or a border colour
+  there, and do not drive it through inherited custom properties: that
+  version redid layout 937 times in a seven-second sweep and flipped hover
+  on and off under a still pointer. The lean itself is one `requestAnimationFrame`
+  loop writing two transforms per arch.
+- **The depth is real 3D, in CSS.** Each arch leans towards the pointer in
+  its own `perspective` while its view drifts the other way inside it, and the rack of plants has a perspective of its own. No WebGL: the
   scene costs no extra JavaScript library.
 - **The picture is laid out at its largest and only scaled down**, so it is
   sharp through the whole push-in. The same goes for `ZoomOut`.

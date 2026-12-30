@@ -269,7 +269,19 @@
 }
 
 /* One arch: a window onto a part of the nursery, with its name written across
-   the foot of it. */
+   the foot of it.
+
+   The link is the box that is pointed at and clicked, and it never moves.
+   Everything that is seen is in `.g-vista-body` inside it, which leans with
+   the pointer and takes no pointer events of its own — so what is under the
+   cursor never changes because the picture moved.
+
+   Every change on hover is a transform or an opacity on a layer of its own,
+   which the compositor does without painting anything again. That is why
+   there is a shade to fade instead of a `filter` to change, and a second
+   hairline to fade in instead of a border colour. Do not animate `filter`,
+   `box-shadow` or `inset` in here: three arches' worth of that, every frame
+   the pointer moves, is what made this stutter. */
 .g-vista {
   position: relative;
   display: block;
@@ -277,22 +289,31 @@
   outline: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* A hairline drawn around the arch, a little way off it. */
-.g-vista::before {
+.g-vista-body {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+/* A hairline drawn around the arch, a little way off it — and over it the
+   same line lit, with its glow, waiting at no opacity. */
+.g-vista-body::before,
+.g-vista-body::after {
   content: "";
   position: absolute;
   inset: -0.45rem;
   border: 1px solid oklch(0.93 0.09 95 / 0.32);
   border-radius: 999px 999px 1.9rem 1.9rem;
   transition:
-    inset 0.7s var(--ease-out-refined),
-    border-color 0.7s var(--ease-out-refined),
-    opacity 0.35s;
-  pointer-events: none;
+    transform 0.7s var(--ease-out-refined),
+    opacity 0.5s var(--ease-out-refined);
+}
+.g-vista-body::after {
+  border-color: oklch(0.93 0.09 95 / 0.9);
+  box-shadow: 0 0 4.5rem -0.6rem oklch(0.93 0.09 95 / 0.45);
+  opacity: 0;
 }
 /* The opening itself. This is the box the walk-through measures and grows
-   from, so nothing below ever moves or resizes it: every change on hover is
-   paint. */
+   from. */
 .g-vista-arch {
   position: relative;
   display: block;
@@ -302,23 +323,17 @@
   border-radius: 999px 999px 1.5rem 1.5rem;
   background: linear-gradient(180deg, oklch(0.36 0.06 152), oklch(0.24 0.045 154));
   box-shadow: 0 2.6rem 3.4rem -1.8rem oklch(0.08 0.03 150 / 0.9);
-  transition:
-    filter 0.7s var(--ease-out-refined),
-    box-shadow 0.7s var(--ease-out-refined);
 }
-/* The view. Drawn a little larger than the arch (the same 1.12 the script
-   knows as VIEW_ZOOM), which leaves it room to drift against the pointer:
-   `--g-px` and `--g-py` run from -0.5 to 0.5 and are written on the list. */
-.g-vista-view {
+/* The view. Held a little larger than the arch (the same 1.12 the script
+   knows as VIEW_ZOOM), which leaves it room to drift against the pointer; the
+   script writes that drift here. */
+.g-vista-pan {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  transform: scale(1.12);
+}
+.g-vista-view {
   object-fit: cover;
-  filter: brightness(0.82) saturate(0.94);
-  transform: translate3d(calc(var(--g-px, 0) * -1.1rem), calc(var(--g-py, 0) * -0.8rem), 0)
-    scale(1.12);
-  transition: filter 0.7s var(--ease-out-refined);
 }
 .g-vista-empty {
   position: absolute;
@@ -327,6 +342,15 @@
   align-items: center;
   justify-content: center;
   color: oklch(1 0 0 / 0.3);
+}
+/* How lit the view is: a little shaded at rest, clear when looked at, and
+   darker when another arch is. */
+.g-vista-shade {
+  position: absolute;
+  inset: 0;
+  background: oklch(0.16 0.04 154);
+  opacity: 0.16;
+  transition: opacity 0.6s var(--ease-out-refined);
 }
 /* Dusk at the top, and enough shade at the foot to read the name on. */
 .g-vista-veil {
@@ -393,26 +417,23 @@
     transform 0.6s var(--ease-out-refined);
 }
 
-/* Looked at: the light comes up in it, the hairline steps back, and the
+/* Looked at: the light comes up in it, the lit hairline steps out, and the
    others stand down. Hover is asked for only where there is a pointer that can
    hover — on a touch screen it sticks to the last thing tapped. */
-.g-vista:focus-visible .g-vista-view,
-.g-vista[data-open] .g-vista-view {
-  filter: brightness(1.04) saturate(1.06);
+.g-vista:focus-visible .g-vista-shade,
+.g-vista[data-open] .g-vista-shade {
+  opacity: 0;
 }
 .g-vista:focus-visible .g-vista-veil,
 .g-vista[data-open] .g-vista-veil {
   opacity: 0.72;
 }
-.g-vista:focus-visible .g-vista-arch,
-.g-vista[data-open] .g-vista-arch {
-  box-shadow:
-    0 2.6rem 3.4rem -1.8rem oklch(0.08 0.03 150 / 0.9),
-    0 0 4.5rem -0.75rem oklch(0.93 0.09 95 / 0.42);
+.g-vista:focus-visible .g-vista-body::before,
+.g-vista:focus-visible .g-vista-body::after {
+  transform: scale(1.035, 1.022);
 }
-.g-vista:focus-visible::before {
-  inset: -0.8rem;
-  border-color: var(--shop-butter);
+.g-vista:focus-visible .g-vista-body::after {
+  opacity: 1;
 }
 .g-vista:focus-visible .g-vista-go i {
   border-color: var(--color-ink-50);
@@ -422,24 +443,22 @@
 }
 .g-vistas:has(.g-vista:focus-visible, .g-vista[data-open])
   .g-vista:not(:focus-visible, [data-open])
-  .g-vista-arch {
-  filter: brightness(0.66) saturate(0.8);
+  .g-vista-shade {
+  opacity: 0.5;
 }
 @media (hover: hover) {
-  .g-vista:hover .g-vista-view {
-    filter: brightness(1.04) saturate(1.06);
+  .g-vista:hover .g-vista-shade {
+    opacity: 0;
   }
   .g-vista:hover .g-vista-veil {
     opacity: 0.72;
   }
-  .g-vista:hover .g-vista-arch {
-    box-shadow:
-      0 2.6rem 3.4rem -1.8rem oklch(0.08 0.03 150 / 0.9),
-      0 0 4.5rem -0.75rem oklch(0.93 0.09 95 / 0.42);
+  .g-vista:hover .g-vista-body::before,
+  .g-vista:hover .g-vista-body::after {
+    transform: scale(1.035, 1.022);
   }
-  .g-vista:hover::before {
-    inset: -0.8rem;
-    border-color: oklch(0.93 0.09 95 / 0.9);
+  .g-vista:hover .g-vista-body::after {
+    opacity: 1;
   }
   .g-vista:hover .g-vista-go i {
     border-color: var(--color-ink-50);
@@ -447,11 +466,11 @@
     color: var(--shop-forest);
     transform: translateX(0.2rem);
   }
-  .g-vistas:has(.g-vista:hover) .g-vista:not(:hover, [data-open]) .g-vista-arch {
-    filter: brightness(0.66) saturate(0.8);
+  .g-vistas:has(.g-vista:hover) .g-vista:not(:hover, [data-open]) .g-vista-shade {
+    opacity: 0.5;
   }
 }
-/* Being walked through: the words and the line get out of the way, and come
+/* Being walked through: the words and the lines get out of the way, and come
    back once the visitor is out again and the arch is settling. */
 .g-vista[data-open]:not([data-settling]) .g-vista-label {
   opacity: 0;
@@ -460,7 +479,8 @@
 .g-vista[data-open]:not([data-settling]) .g-vista-veil {
   opacity: 0;
 }
-.g-vista[data-open]:not([data-settling])::before {
+.g-vista[data-open]:not([data-settling]) .g-vista-body::before,
+.g-vista[data-open]:not([data-settling]) .g-vista-body::after {
   opacity: 0;
 }
 
@@ -934,10 +954,28 @@
   transform-style: preserve-3d;
 }
 .garden[data-live] .g-vista {
+  /* For the lean of the body inside it. */
+  perspective: 70rem;
   will-change: transform, opacity;
 }
-.garden[data-live] .g-vista-view {
+.garden[data-live] .g-vista-body,
+.garden[data-live] .g-vista-pan {
   will-change: transform;
+}
+.garden[data-live] .g-vista-shade,
+.garden[data-live] .g-vista-veil,
+.garden[data-live] .g-vista-body::before,
+.garden[data-live] .g-vista-body::after {
+  will-change: opacity;
+}
+@media (min-width: 768px) and (hover: hover) {
+  /* Each link reaches half-way across the gap to its neighbour, so a pointer
+     crossing the row is always over one of them: the light passes from arch
+     to arch instead of going out and coming back in between. */
+  .garden[data-live] .g-vista {
+    margin-inline: calc(var(--g-vista-gap) / -2);
+    padding-inline: calc(var(--g-vista-gap) / 2);
+  }
 }
 @media (min-width: 768px) {
   /* A triptych: the middle stands tallest, and each one out from it a little
@@ -1056,17 +1094,14 @@
   .g-cue i::after {
     animation: none;
   }
-  .g-vista::before,
-  .g-vista-arch,
-  .g-vista-view,
+  .g-vista-body::before,
+  .g-vista-body::after,
+  .g-vista-shade,
   .g-vista-veil,
   .g-vista-label,
   .g-vista-go i,
   .g-room-photo--full,
   .g-card {
     transition: none;
-  }
-  .g-vista-view {
-    transform: scale(1.12);
   }
 }

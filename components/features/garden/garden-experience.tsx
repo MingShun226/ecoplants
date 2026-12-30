@@ -186,8 +186,8 @@ export function GardenExperience({
   const passage = useRef<Passage | null>(null);
   const flight = useRef<gsap.core.Timeline | null>(null);
   const returnTo = useRef<string | null>(null);
-  /** Leans the row of arches; set while the stage is live. */
-  const lean = useRef<((x: number, y: number, duration: number) => void) | null>(null);
+  /** Leans the arches towards a point; set while the stage is live. */
+  const lean = useRef<((x: number, y: number, quick?: boolean) => void) | null>(null);
 
   const [room, setRoom] = useState<string | null>(null);
   const [phase, setPhaseState] = useState<Phase>("idle");
@@ -222,17 +222,17 @@ export function GardenExperience({
     (slug: string): Passage | null => {
       const stage = stageRef.current;
       const inner = innerRef.current;
-      const arch = vistaEl(slug)?.querySelector<HTMLElement>(".g-vista-arch");
-      const row = courtRef.current?.querySelector<HTMLElement>(".g-vistas");
-      if (!stage || !inner || !arch || !row) return null;
-      // Measured as it will stand once the row has stopped leaning, which it
-      // is told to do as the walk starts.
-      const leaning = row.style.transform;
-      row.style.transform = "none";
+      const body = vistaEl(slug)?.querySelector<HTMLElement>(".g-vista-body");
+      const arch = body?.querySelector<HTMLElement>(".g-vista-arch");
+      if (!stage || !inner || !body || !arch) return null;
+      // Measured as it will stand once it has stopped leaning, which it is
+      // told to do as the walk starts.
+      const leaning = body.style.transform;
+      body.style.transform = "none";
       const s = stage.getBoundingClientRect();
       const r = arch.getBoundingClientRect();
       const b = inner.getBoundingClientRect();
-      row.style.transform = leaning;
+      body.style.transform = leaning;
       if (!r.width || !r.height) return null;
 
       const img = arch.querySelector("img");
@@ -372,7 +372,6 @@ export function GardenExperience({
         const intro = q(".g-intro");
         const court = courtRef.current;
         const head = court?.querySelector<HTMLElement>(".g-court-head") ?? null;
-        const row = court?.querySelector<HTMLElement>(".g-vistas") ?? null;
         const vistas = court ? Array.from(court.querySelectorAll<HTMLElement>(".g-vista")) : [];
         // The middle arches first, the outer ones after them.
         const order = vistas.map((_, i) => Math.abs(i - (vistas.length - 1) / 2));
@@ -529,30 +528,65 @@ export function GardenExperience({
         });
         watch.observe(slot);
 
-        // The row leans a few degrees towards the pointer, and each view
-        // drifts the other way inside its arch: the picture is further off
-        // than the wall it is seen through.
+        // Each arch leans a few degrees towards the pointer, and its view
+        // drifts the other way inside it: the picture is further off than the
+        // wall it is seen through.
+        //
+        // The pointer only says where to lean to. One loop eases towards
+        // that, and writes two transforms per arch on layers of their own —
+        // no style is recalculated, nothing is laid out, nothing is painted.
+        // The links themselves do not move, so hover cannot flicker as the
+        // arches settle under a pointer that has stopped.
         let untilt = () => {};
-        if (row && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-          const tilt = { x: 0, y: 0 };
+        if (court && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+          const bodies = Array.from(court.querySelectorAll<HTMLElement>(".g-vista-body"));
+          const pans = Array.from(court.querySelectorAll<HTMLElement>(".g-vista-pan"));
+          const now = { x: 0, y: 0 };
+          const goal = { x: 0, y: 0 };
+          let settle = 0.16;
+          let frame = 0;
+          let last = 0;
           const apply = () => {
-            row.style.transform = `rotateX(${tilt.y * -5}deg) rotateY(${tilt.x * 9}deg)`;
-            row.style.setProperty("--g-px", tilt.x.toFixed(4));
-            row.style.setProperty("--g-py", tilt.y.toFixed(4));
+            const turn = `rotateX(${(now.y * -5).toFixed(3)}deg) rotateY(${(now.x * 8).toFixed(3)}deg)`;
+            const drift = `translate3d(${(now.x * -20).toFixed(2)}px, ${(now.y * -14).toFixed(2)}px, 0) scale(${VIEW_ZOOM})`;
+            for (const body of bodies) body.style.transform = turn;
+            for (const pan of pans) pan.style.transform = drift;
           };
-          const to = (x: number, y: number, duration: number) =>
-            gsap.to(tilt, { x, y, duration, ease: "power3.out", overwrite: true, onUpdate: apply });
+          const tick = (time: number) => {
+            // By time, not by frame: the same ease on a 60 Hz screen and a 144.
+            const k = 1 - Math.exp(-Math.min(0.05, (time - last) / 1000) / settle);
+            last = time;
+            now.x += (goal.x - now.x) * k;
+            now.y += (goal.y - now.y) * k;
+            if (Math.abs(goal.x - now.x) + Math.abs(goal.y - now.y) < 0.0008) {
+              now.x = goal.x;
+              now.y = goal.y;
+              frame = 0;
+            } else {
+              frame = requestAnimationFrame(tick);
+            }
+            apply();
+          };
+          const to = (x: number, y: number, quick = false) => {
+            goal.x = x;
+            goal.y = y;
+            settle = quick ? 0.07 : 0.16;
+            if (!frame) {
+              last = performance.now();
+              frame = requestAnimationFrame(tick);
+            }
+          };
           lean.current = to;
           const onMove = (e: globalThis.PointerEvent) => {
             if (state.p < 0.6 || phaseRef.current !== "idle") return;
-            to(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5, 0.9);
+            to(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5);
           };
           stage.addEventListener("pointermove", onMove, { passive: true });
           untilt = () => {
             stage.removeEventListener("pointermove", onMove);
-            gsap.killTweensOf(tilt);
+            cancelAnimationFrame(frame);
             lean.current = null;
-            row.removeAttribute("style");
+            for (const node of [...bodies, ...pans]) node.removeAttribute("style");
           };
         }
 
@@ -584,7 +618,7 @@ export function GardenExperience({
         return;
       }
       passage.current = measure(slug);
-      lean.current?.(0, 0, 0.3);
+      lean.current?.(0, 0, true);
       setRoom(slug);
       setPhase("entering");
     },
@@ -742,32 +776,39 @@ export function GardenExperience({
                           enter(r.slug);
                         }}
                       >
-                        <span className="g-vista-arch">
-                          {r.scene ? (
-                            <Image
-                              src={r.scene}
-                              alt=""
-                              fill
-                              sizes={VIEW_SIZES}
-                              className="g-vista-view"
-                            />
-                          ) : (
-                            <span className="g-vista-empty">
-                              <Sprout className="size-12" strokeWidth={1.2} aria-hidden="true" />
-                            </span>
-                          )}
-                          <span className="g-vista-veil" />
-                        </span>
-                        <span className="g-vista-label">
-                          <span className="g-vista-num numeric">
-                            {String(i + 1).padStart(2, "0")}
+                        {/* The link is what is pointed at and stays put;
+                            the body is what is seen, and leans. */}
+                        <span className="g-vista-body">
+                          <span className="g-vista-arch">
+                            {r.scene ? (
+                              <span className="g-vista-pan">
+                                <Image
+                                  src={r.scene}
+                                  alt=""
+                                  fill
+                                  sizes={VIEW_SIZES}
+                                  className="g-vista-view"
+                                />
+                              </span>
+                            ) : (
+                              <span className="g-vista-empty">
+                                <Sprout className="size-12" strokeWidth={1.2} aria-hidden="true" />
+                              </span>
+                            )}
+                            <span className="g-vista-shade" />
+                            <span className="g-vista-veil" />
                           </span>
-                          <span className="g-vista-name">{r.name}</span>
-                          <span className="g-vista-go">
-                            {r.count}
-                            <i>
-                              <ArrowRight className="size-3.5" aria-hidden="true" />
-                            </i>
+                          <span className="g-vista-label">
+                            <span className="g-vista-num numeric">
+                              {String(i + 1).padStart(2, "0")}
+                            </span>
+                            <span className="g-vista-name">{r.name}</span>
+                            <span className="g-vista-go">
+                              {r.count}
+                              <i>
+                                <ArrowRight className="size-3.5" aria-hidden="true" />
+                              </i>
+                            </span>
                           </span>
                         </span>
                       </Link>

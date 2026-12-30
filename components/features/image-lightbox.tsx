@@ -4,36 +4,51 @@ import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import {
+  FITTED,
+  clampScale,
+  clampView,
+  pinchView,
+  zoomAbout,
+  type View,
+} from "@/lib/ui/zoom";
 import type { ProductImage } from "@/types/catalog";
 
-/**
- * The steps a photograph can be magnified to on a pointer device. 1 fits the
- * frame.
- *
- * Discrete rather than continuous: a shopper is asking one question — are those
- * leaf edges browning — and answers it at a step, where a slider turns a glance
- * into an operation.
- */
-const ZOOM_LEVELS = [1, 2, 3, 4] as const;
-const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+/** Where a double tap lands, and the step the buttons move by. */
+const TAP_ZOOM = 2.5;
+
+/** A drag shorter than this is a tap; longer, and it was going somewhere. */
+const TAP_SLOP = 10;
+/** How far sideways a drag has to go, unzoomed, to change picture. */
+const SWIPE_X = 60;
+/** How far down it has to go to dismiss. */
+const SWIPE_Y = 110;
+/** Two taps closer together than this are a double tap. */
+const DOUBLE_TAP_MS = 300;
 
 /**
  * The full-screen photograph.
  *
- * Built on the native `<dialog>`, which brings the focus trap, the Escape key,
- * the top layer and inertness of the page behind it from the platform rather
- * than from code of ours that would have to be got right.
+ * **It owns its own zoom.** Borrowing the browser's pinch magnifies the
+ * viewport rather than the picture, which took the black surround and the close
+ * button along with it, left a double tap with nothing listening, and stranded
+ * the strip between two photographs on the way back out.
  *
- * **Two viewers, not one responsive one.** A phone already has a photo viewer
- * and every shopper knows it: swipe sideways for the next picture, pinch to
- * zoom, no furniture on screen. Arrows and plus/minus buttons are a mouse
- * answering questions a finger does not ask — and they cover the picture on the
- * screen with the least of it to spare. So below `sm` this is a scroll-snapping
- * strip: the swipe is the browser's, the pinch is the browser's, and the only
- * chrome is a way out and a count.
+ * So the gestures are handled here, on the picture, with `touch-action: none`
+ * to stop the browser competing:
  *
- * A pointer has neither gesture, so from `sm` up the arrows and the zoom steps
- * stay exactly as they were.
+ * - pinch to scale about the midpoint
+ * - drag to pan, while magnified
+ * - drag sideways, while it fits, to change picture
+ * - drag downwards, while it fits, to dismiss — the picture follows the finger
+ * - double tap to toggle between fitting and 2.5x, at the point tapped
+ *
+ * The live transform lives in a ref and is mirrored into state for rendering.
+ * A pinch fires pointer events faster than React commits, and reading the last
+ * committed value each time made a gesture fight its own history — which is
+ * what made zooming appear to shift the picture sideways.
  */
 export function ImageLightbox({
   images,
@@ -51,17 +66,29 @@ export function ImageLightbox({
 }) {
   const t = useTranslations("product");
   const ref = useRef<HTMLDialogElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
 
-  /** 1 fits the frame; above that the picture is magnified and scrolls. */
-  const [level, setLevel] = useState(1);
-  /** What to keep in the middle of the frame, as fractions of the picture. */
-  const [origin, setOrigin] = useState({ x: 0.5, y: 0.5 });
+  /** The truth during a gesture. */
+  const live = useRef<View>({ ...FITTED });
+  /** The same thing, for rendering. */
+  const [view, setView] = useState<View>({ ...FITTED });
+  /** How far a dismissal drag has come. Separate, because it is not a pan. */
+  const [dismiss, setDismiss] = useState(0);
 
-  const zoomed = level > 1;
+  const zoomed = view.scale > 1.01;
   const open = index !== null;
   const image = open ? images[index] : null;
+
+  const apply = useCallback((next: View) => {
+    live.current = next;
+    setView(next);
+  }, []);
+
+  const reset = useCallback(() => {
+    apply({ ...FITTED });
+    setDismiss(0);
+  }, [apply]);
 
   // `showModal()` is what puts the dialog in the top layer and makes the rest
   // of the page inert; rendering `open` as an attribute does neither.
@@ -85,49 +112,27 @@ export function ImageLightbox({
     };
   }, [open]);
 
-  /**
-   * The strip opens on the photograph that was tapped, not on the first.
-   *
-   * `instant` and only while opening: animating a jump nobody asked for reads
-   * as the viewer having opened somewhere else and then moved. It deliberately
-   * does not follow `index` afterwards — that changes as the shopper swipes,
-   * and scrolling the strip in response to their own swipe fights them.
-   */
-  const openedAt = useRef<number | null>(null);
-  useEffect(() => {
-    const el = strip.current;
-    if (!el || index === null) {
-      openedAt.current = null;
-      return;
-    }
-    if (openedAt.current === index) return;
-    openedAt.current = index;
-    el.scrollTo({ left: index * el.clientWidth, behavior: "instant" });
-    // `open` alone: this is the opening jump, not a reaction to every swipe.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  // A new photo is a new thing to look at, so it starts unzoomed. Adjusted
-  // during render rather than in an effect, so the incoming photo never paints
-  // once at the outgoing one's magnification before snapping back.
-  const [zoomedIndex, setZoomedIndex] = useState(index);
-  if (zoomedIndex !== index) {
-    setZoomedIndex(index);
-    setLevel(1);
-    setOrigin({ x: 0.5, y: 0.5 });
+  // A new photograph is a new thing to look at, so it arrives fitting. Adjusted
+  // during render rather than in an effect, so it never paints once at the
+  // outgoing picture's magnification before snapping back.
+  const [seenIndex, setSeenIndex] = useState(index);
+  if (seenIndex !== index) {
+    setSeenIndex(index);
+    setView({ ...FITTED });
+    setDismiss(0);
   }
 
-  // Put the point that was clicked in the middle of the frame. Has to wait for
-  // the enlarged image to exist, which is why it is an effect.
+  /**
+   * Keep the gesture's copy in step with the rendered one.
+   *
+   * `apply` writes both at once, so within a gesture the ref is already
+   * current — this is for the changes that come from elsewhere: a new
+   * photograph, a keypress, the buttons. Writing the ref during render instead
+   * would be a side effect in a place React is free to run twice.
+   */
   useEffect(() => {
-    const el = scroller.current;
-    if (!el || !zoomed) return;
-    el.scrollTo({
-      left: origin.x * el.scrollWidth - el.clientWidth / 2,
-      top: origin.y * el.scrollHeight - el.clientHeight / 2,
-      behavior: "instant",
-    });
-  }, [zoomed, level, origin]);
+    live.current = view;
+  }, [view]);
 
   const move = useCallback(
     (delta: number) => {
@@ -138,256 +143,416 @@ export function ImageLightbox({
   );
 
   /**
-   * Change magnification, keeping what is in the middle of the frame there.
+   * Keep the picture over the frame.
    *
-   * Read before the level changes, because after it the scroll box has a
-   * different size and the fraction would be measured against the wrong one.
+   * Measured against the *picture*, not the frame. The image is fitted, so at
+   * rest it is usually narrower or shorter than the stage — clamping to the
+   * stage let it be dragged until an edge came inside and left a gap, and
+   * yanked it back on the next zoom. What can travel is half of however much
+   * the scaled picture overflows the stage, which is nothing at all until it
+   * is larger than the stage in that direction.
    */
+  /** Measure the frame, then let `clampView` decide. */
+  const clamp = useCallback((next: View): View => {
+    const box = stage.current;
+    const img = picture.current;
+    if (!box || !img) return next;
+
+    return clampView(next, {
+      // `offsetWidth` is the laid-out size, unaffected by the transform — which
+      // is what the arithmetic wants. The stage is measured including its
+      // padding, because a magnified picture covers that too.
+      imageWidth: img.offsetWidth,
+      imageHeight: img.offsetHeight,
+      stageWidth: box.clientWidth,
+      stageHeight: box.clientHeight,
+    });
+  }, []);
+
+  /**
+   * Zoom about a point, so what is under the fingers stays under them.
+   *
+   * The offset is measured from the middle of the stage, so a point's distance
+   * from that middle grows with the picture and the offset has to absorb the
+   * difference: a point at `p` sits over image coordinate `(p - x) / scale`,
+   * and holding it still across a scale change is the line below.
+   */
+  /** Zoom about a point on screen. What a double tap and the buttons do. */
+  const zoomAt = useCallback(
+    (nextScale: number, clientX: number, clientY: number) => {
+      const box = stage.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+
+      apply(
+        clamp(
+          zoomAbout(
+            live.current,
+            clampScale(nextScale, MIN_ZOOM, MAX_ZOOM),
+            clientX - rect.left - rect.width / 2,
+            clientY - rect.top - rect.height / 2,
+          ),
+        ),
+      );
+    },
+    [apply, clamp],
+  );
+
+  /** Step the zoom about the middle. What the buttons and the keys do. */
   const step = useCallback(
     (delta: number) => {
-      const el = scroller.current;
-      if (el && zoomed) {
-        setOrigin({
-          x: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth,
-          y: (el.scrollTop + el.clientHeight / 2) / el.scrollHeight,
-        });
-      }
-      setLevel((l) => Math.min(MAX_ZOOM, Math.max(1, l + delta)));
+      const box = stage.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      zoomAt(live.current.scale + delta, rect.left + rect.width / 2, rect.top + rect.height / 2);
     },
-    [zoomed],
+    [zoomAt],
   );
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       // Arrows move between photographs only while the picture fits. Once it is
-      // magnified they belong to the scroll box, which is what a reader expects
-      // of arrow keys over something that scrolls.
+      // magnified they belong to the picture, which is what a reader expects of
+      // arrow keys over something that can be panned.
       if (!zoomed && e.key === "ArrowRight") move(1);
       if (!zoomed && e.key === "ArrowLeft") move(-1);
-      if (e.key === "+" || e.key === "=") step(1);
-      if (e.key === "-" || e.key === "_") step(-1);
+      if (e.key === "+" || e.key === "=") step(0.5);
+      if (e.key === "-" || e.key === "_") step(-0.5);
+      if (e.key === "0") reset();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, move, step, zoomed]);
+  }, [open, move, step, zoomed, reset]);
 
-  /** Zoom towards the point clicked, so the detail stays where the eye is. */
-  const toggleZoom = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (zoomed) {
-      setLevel(1);
+  // ------------------------------------------------------------- gestures --
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  /** What the gesture started from, so it is measured rather than accumulated. */
+  const from = useRef({ dist: 0, view: FITTED, x: 0, y: 0, moved: 0 });
+  /**
+   * Which way a one-finger drag turned out to be going.
+   *
+   * Decided once, a few pixels in, and held for the rest of the gesture — so a
+   * swipe that drifts does not switch from changing the picture to dismissing
+   * it halfway through.
+   */
+  const axis = useRef<"x" | "y" | null>(null);
+  const lastTap = useRef(0);
+  /**
+   * Whether the gesture began on the picture or on the space around it.
+   *
+   * Read at pointer-down and kept, because `setPointerCapture` redirects every
+   * event after it — including the click — at the element holding the capture.
+   * Asking "was this click on the stage itself?" therefore answered yes for
+   * every click, and closing on that answer meant clicking the picture quit the
+   * viewer instead of zooming it.
+   */
+  const onPicture = useRef(false);
+  const [gesturing, setGesturing] = useState(false);
+
+  const centre = () => {
+    const list = [...pointers.current.values()];
+    return {
+      x: list.reduce((a, p) => a + p.x, 0) / list.length,
+      y: list.reduce((a, p) => a + p.y, 0) / list.length,
+    };
+  };
+
+  const spread = () => {
+    const [a, b] = [...pointers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    // Before the capture below, while the target is still what was under the
+    // pointer.
+    onPicture.current = picture.current?.contains(e.target as Node) ?? false;
+
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    setGesturing(true);
+    axis.current = null;
+
+    const c = centre();
+    from.current = {
+      dist: pointers.current.size === 2 ? spread() : 0,
+      view: live.current,
+      x: c.x,
+      y: c.y,
+      moved: 0,
+    };
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const c = centre();
+    const dx = c.x - from.current.x;
+    const dy = c.y - from.current.y;
+    from.current.moved = Math.max(from.current.moved, Math.hypot(dx, dy));
+
+    if (pointers.current.size === 2 && from.current.dist > 0) {
+      /*
+       * Pinch, solved from where the gesture began rather than stepped from
+       * the frame before. `pinchView` carries the reasoning and the tests
+       * beside it carry the proof — this is the measuring.
+       */
+      const box = stage.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const toStage = (x: number, y: number) => ({
+        x: x - rect.left - rect.width / 2,
+        y: y - rect.top - rect.height / 2,
+      });
+
+      apply(
+        clamp(
+          pinchView(
+            from.current.view,
+            toStage(from.current.x, from.current.y),
+            toStage(c.x, c.y),
+            clampScale(
+              from.current.view.scale * (spread() / from.current.dist),
+              MIN_ZOOM,
+              MAX_ZOOM,
+            ),
+          ),
+        ),
+      );
       return;
     }
-    const box = e.currentTarget.getBoundingClientRect();
-    setOrigin({
-      x: (e.clientX - box.left) / box.width,
-      y: (e.clientY - box.top) / box.height,
-    });
-    setLevel(2);
+
+    if (pointers.current.size !== 1) return;
+
+    if (zoomed) {
+      apply(clamp({ scale: live.current.scale, x: from.current.view.x + dx, y: from.current.view.y + dy }));
+      return;
+    }
+
+    // Unzoomed. Which way this drag is going gets decided once and kept.
+    if (!axis.current && from.current.moved > TAP_SLOP) {
+      axis.current = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    }
+    // Downwards only, and the picture follows the finger so the gesture shows
+    // its own result before it is committed.
+    if (axis.current === "y") setDismiss(Math.max(0, dy));
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const wasSingle = pointers.current.size === 1;
+    const { moved, x: startX, y: startY } = from.current;
+    const direction = axis.current;
+
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size === 0) setGesturing(false);
+
+    if (!wasSingle) return;
+
+    // A tap: nothing moved.
+    if (moved < TAP_SLOP) {
+      // Beside the picture. A way out, but not while magnified — there a tap in
+      // the surround is far likelier to be a missed pan than a request to
+      // leave.
+      if (!onPicture.current) {
+        if (!zoomed) close();
+        return;
+      }
+
+      /*
+       * On the picture. A mouse zooms on a single click and a finger on a
+       * double tap, which is not an inconsistency: a finger's single tap is
+       * the start of half the other gestures here and has to stay ambiguous
+       * until it is clear it was not one of them. A mouse has no such problem,
+       * and `cursor-zoom-in` has been promising this all along.
+       */
+      if (e.pointerType === "mouse") {
+        if (zoomed) reset();
+        else zoomAt(TAP_ZOOM, e.clientX, e.clientY);
+        return;
+      }
+
+      // The event's own clock, not the wall clock: it is when the tap actually
+      // landed rather than when this ran, and it is monotonic, so a device
+      // adjusting its time mid-gesture cannot make two taps look simultaneous.
+      const now = e.timeStamp;
+      if (now - lastTap.current < DOUBLE_TAP_MS) {
+        lastTap.current = 0;
+        // Zoomed in, a double tap is the way back out.
+        if (zoomed) reset();
+        else zoomAt(TAP_ZOOM, e.clientX, e.clientY);
+        return;
+      }
+      lastTap.current = now;
+      return;
+    }
+
+    if (zoomed) return;
+
+    if (direction === "x" && Math.abs(e.clientX - startX) > SWIPE_X) {
+      move(e.clientX < startX ? 1 : -1);
+      return;
+    }
+
+    if (direction === "y") {
+      if (e.clientY - startY > SWIPE_Y) {
+        ref.current?.close();
+        return;
+      }
+      // Not far enough. Back where it came from.
+      setDismiss(0);
+    }
   };
 
   const close = () => ref.current?.close();
 
-  /** Which photograph the swipe landed on, so the page behind can follow it. */
-  const onStripScroll = () => {
-    const el = strip.current;
-    if (!el || el.clientWidth === 0) return;
-    const landed = Math.round(el.scrollLeft / el.clientWidth);
-    if (landed !== index && landed >= 0 && landed < images.length) {
-      openedAt.current = landed;
-      onIndexChange(landed);
-    }
-  };
+  /** Fades the surround as the picture is dragged away from it. */
+  const dismissProgress = Math.min(1, dismiss / (SWIPE_Y * 2));
 
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={() => {
+        reset();
+        onClose();
+      }}
       aria-label={alt}
       className={cn(
         "m-0 h-full max-h-none w-full max-w-none bg-transparent p-0",
         "backdrop:bg-ink-950/95 backdrop:backdrop-blur-sm",
       )}
+      style={{ opacity: 1 - dismissProgress * 0.6 }}
     >
       {image ? (
-        <>
-          {/* ------------------------------------------------------- phone */}
-          {/*
-            A strip that snaps, which is the whole of the interaction: the swipe
-            is the browser's, and so is the pinch — the site sets no viewport
-            restriction, so two fingers magnify the picture the way they do
-            everywhere else on the phone.
-          */}
-          <div className="relative h-full w-full sm:hidden">
+        <div className="flex h-full w-full flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 sm:px-6">
+            <p className="min-w-0 truncate text-[13px] text-ink-50/80">
+              <span className="hidden sm:inline">{image.alt || alt}</span>
+              {images.length > 1 ? (
+                <span className="numeric text-ink-50/50 sm:ml-2">
+                  {(index ?? 0) + 1}/{images.length}
+                </span>
+              ) : null}
+            </p>
+
+            <div className="flex shrink-0 items-center gap-1">
+              {/* Hidden on a phone, where pinch and double tap do this and the
+                  buttons would only cover the picture. */}
+              <button
+                type="button"
+                onClick={() => step(-0.5)}
+                disabled={view.scale <= MIN_ZOOM}
+                aria-label={t("zoomOut")}
+                className="hidden size-9 items-center justify-center rounded-full text-ink-50/80 transition-colors hover:bg-ink-50/10 hover:text-ink-50 disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-50 sm:flex"
+              >
+                <ZoomOut className="size-5" aria-hidden="true" />
+              </button>
+
+              <span
+                aria-live="polite"
+                className="numeric hidden w-10 text-center text-[12px] tabular-nums text-ink-50/70 sm:block"
+              >
+                {view.scale.toFixed(1)}&times;
+              </span>
+
+              <button
+                type="button"
+                onClick={() => step(0.5)}
+                disabled={view.scale >= MAX_ZOOM}
+                aria-label={t("zoomIn")}
+                className="hidden size-9 items-center justify-center rounded-full text-ink-50/80 transition-colors hover:bg-ink-50/10 hover:text-ink-50 disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-50 sm:flex"
+              >
+                <ZoomIn className="size-5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={close}
+                aria-label={t("closeImage")}
+                className="flex size-10 items-center justify-center rounded-full bg-ink-950/55 text-ink-50 backdrop-blur-sm transition-colors hover:bg-ink-950/85 sm:size-9 sm:bg-transparent"
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative min-h-0 flex-1">
+            {images.length > 1 && !zoomed ? (
+              <Arrow side="left" label={t("previousImage")} onClick={() => move(-1)}>
+                <ChevronLeft className="size-6" aria-hidden="true" />
+              </Arrow>
+            ) : null}
+
+            {/*
+              `touch-action: none` is what makes the gestures ours. Without it
+              the browser claims the pinch for the viewport and the drag for the
+              page, and the handlers below see a fraction of what happened.
+            */}
             <div
-              ref={strip}
-              onScroll={onStripScroll}
-              className="flex h-full w-full snap-x snap-mandatory overflow-x-auto overscroll-contain"
+              ref={stage}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              className={cn(
+                "flex h-full w-full touch-none select-none items-center justify-center overflow-hidden p-3 sm:p-10",
+                zoomed ? "cursor-grab" : "cursor-zoom-in",
+              )}
             >
-              {images.map((img) => (
-                <div
-                  key={img.id}
-                  onClick={close}
-                  className="flex h-full w-full shrink-0 snap-center items-center justify-center p-3"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={img.src}
-                    alt={img.alt || alt}
-                    draggable={false}
-                    // Stops a tap on the picture closing it — only the space
-                    // around it does, the way a phone gallery behaves.
-                    onClick={(e) => e.stopPropagation()}
-                    className="max-h-full max-w-full select-none object-contain"
-                  />
-                </div>
-              ))}
+              {/*
+                A plain <img>, not next/image. `fill` would make the element box
+                the whole frame whatever the picture's shape, so the empty space
+                beside a portrait shot would count as part of the image — and
+                that space is what has to close the viewer. Its own box also
+                being the painted box is what lets the clamp above measure
+                against the picture rather than the frame.
+              */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                ref={picture}
+                key={image.id}
+                src={image.src}
+                alt={image.alt || alt}
+                draggable={false}
+                style={{
+                  transform: `translate3d(${view.x}px, ${view.y + dismiss}px, 0) scale(${view.scale})`,
+                  // Only while it is settling. Animating a pinch fights the
+                  // fingers, which reads as lag rather than smoothness.
+                  transition: gesturing ? "none" : "transform 180ms ease-out",
+                }}
+                className="max-h-full max-w-full object-contain will-change-transform"
+              />
             </div>
 
-            <button
-              type="button"
-              onClick={close}
-              aria-label={t("closeImage")}
-              className="absolute right-3 top-3 flex size-10 items-center justify-center rounded-full bg-ink-950/55 text-ink-50 backdrop-blur-sm"
-            >
-              <X className="size-5" aria-hidden="true" />
-            </button>
-
-            {/* Dots, not a fraction: a count of two or three is read faster as
-                shapes than as "1 / 3", and they double as the position. */}
-            {images.length > 1 ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center gap-1.5">
-                {images.map((img, i) => (
-                  <span
-                    key={img.id}
-                    className={cn(
-                      "size-1.5 rounded-full transition-colors",
-                      i === index ? "bg-ink-50" : "bg-ink-50/35",
-                    )}
-                  />
-                ))}
-              </div>
+            {images.length > 1 && !zoomed ? (
+              <Arrow side="right" label={t("nextImage")} onClick={() => move(1)}>
+                <ChevronRight className="size-6" aria-hidden="true" />
+              </Arrow>
             ) : null}
           </div>
 
-          {/* ----------------------------------------------------- pointer */}
-          <div className="hidden h-full w-full flex-col sm:flex">
-            <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 sm:px-6">
-              <p className="min-w-0 truncate text-[13px] text-ink-50/80">
-                {image.alt || alt}
-                {images.length > 1 ? (
-                  <span className="numeric ml-2 text-ink-50/50">
-                    {(index ?? 0) + 1}/{images.length}
-                  </span>
-                ) : null}
-              </p>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => step(-1)}
-                  disabled={level === 1}
-                  aria-label={t("zoomOut")}
-                  className="flex size-9 items-center justify-center rounded-full text-ink-50/80 transition-colors hover:bg-ink-50/10 hover:text-ink-50 disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-50"
-                >
-                  <ZoomOut className="size-5" aria-hidden="true" />
-                </button>
-
+          {/* Dots, not a fraction: two or three are read faster as shapes, and
+              they double as the position. Hidden while magnified, where they
+              would sit over the part being looked at. */}
+          {images.length > 1 && !zoomed ? (
+            <div className="pointer-events-none flex shrink-0 justify-center gap-1.5 pb-5 sm:hidden">
+              {images.map((img, i) => (
                 <span
-                  aria-live="polite"
-                  className="numeric w-9 text-center text-[12px] tabular-nums text-ink-50/70"
-                >
-                  {level}&times;
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => step(1)}
-                  disabled={level === MAX_ZOOM}
-                  aria-label={t("zoomIn")}
-                  className="flex size-9 items-center justify-center rounded-full text-ink-50/80 transition-colors hover:bg-ink-50/10 hover:text-ink-50 disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-50"
-                >
-                  <ZoomIn className="size-5" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={close}
-                  aria-label={t("closeImage")}
-                  className="flex size-9 items-center justify-center rounded-full text-ink-50/80 transition-colors hover:bg-ink-50/10 hover:text-ink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-50"
-                >
-                  <X className="size-5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="relative min-h-0 flex-1">
-              {images.length > 1 ? (
-                <Arrow side="left" label={t("previousImage")} onClick={() => move(-1)}>
-                  <ChevronLeft className="size-6" aria-hidden="true" />
-                </Arrow>
-              ) : null}
-
-              <div
-                ref={scroller}
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) close();
-                }}
-                className={cn(
-                  "h-full w-full overscroll-contain",
-                  zoomed ? "overflow-auto" : "overflow-hidden",
-                )}
-              >
-                <div
-                  onClick={(e) => {
-                    if (e.target === e.currentTarget) close();
-                  }}
+                  key={img.id}
                   className={cn(
-                    // `flex` with an auto-margined child, never `justify-center`.
-                    // Centring a scroll container's content that way puts
-                    // whatever spills past the start edge outside the scrollable
-                    // area — `scrollLeft` cannot go below zero — so a magnified
-                    // picture dragged right and never left.
-                    "flex",
-                    zoomed ? "min-h-full min-w-full" : "h-full w-full p-4 sm:p-10",
+                    "size-1.5 rounded-full transition-colors",
+                    i === index ? "bg-ink-50" : "bg-ink-50/35",
                   )}
-                >
-                  {/*
-                    A plain <img>, not next/image. `fill` would make the element
-                    box the whole frame, so the empty space beside a portrait
-                    shot would be part of the picture as far as a click is
-                    concerned — and that space is what has to close the viewer.
-                  */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    key={image.id}
-                    src={image.src}
-                    alt={image.alt || alt}
-                    onClick={toggleZoom}
-                    draggable={false}
-                    className={cn(
-                      "m-auto select-none",
-                      zoomed
-                        ? "max-w-none cursor-zoom-out"
-                        : "max-h-full max-w-full cursor-zoom-in object-contain",
-                    )}
-                    style={zoomed ? { width: `${level * 100}%`, height: "auto" } : undefined}
-                  />
-                </div>
-              </div>
-
-              {images.length > 1 ? (
-                <Arrow side="right" label={t("nextImage")} onClick={() => move(1)}>
-                  <ChevronRight className="size-6" aria-hidden="true" />
-                </Arrow>
-              ) : null}
+                />
+              ))}
             </div>
+          ) : null}
 
-            <p className="shrink-0 px-4 pb-4 text-center text-[12px] text-ink-50/45 sm:pb-6">
-              {zoomed ? t("zoomedHint") : t("zoomHint")}
-            </p>
-          </div>
-        </>
+          <p className="hidden shrink-0 px-4 pb-4 text-center text-[12px] text-ink-50/45 sm:block sm:pb-6">
+            {zoomed ? t("zoomedHint") : t("zoomHint")}
+          </p>
+        </div>
       ) : null}
     </dialog>
   );

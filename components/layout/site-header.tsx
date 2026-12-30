@@ -25,7 +25,7 @@ export async function SiteHeader() {
   const locale = (await getLocale()) as Locale;
 
   // Short labels in the bar, full names on the category pages themselves — a
-  // nav that reads "Pet-Safe Plants" next to "Garden & Balcony" is a paragraph,
+  // nav that reads "Pet-Safe Plants" next to "Outdoor plants" is a paragraph,
   // not a nav.
   /*
    * Four items, not seven.

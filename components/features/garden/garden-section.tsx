@@ -1,6 +1,6 @@
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
-import Image, { getImageProps } from "next/image";
+import Image, { getImageProps, type StaticImageData } from "next/image";
 import { DisplayHeading } from "@/components/brand/display-heading";
 import { PlantImage } from "@/components/brand/plant-image";
 import { RuledEyebrow } from "@/components/brand/primitives";
@@ -18,6 +18,10 @@ import leafLeft from "@/public/images/garden-foliage-left.webp";
 import leafRight from "@/public/images/garden-foliage-right.webp";
 import pathTall from "@/public/images/garden-path-tall.webp";
 import pathWide from "@/public/images/garden-path.webp";
+import vistaAll from "@/public/images/vista-all.webp";
+import vistaFlowering from "@/public/images/vista-flowering.webp";
+import vistaIndoor from "@/public/images/vista-indoor.webp";
+import vistaOutdoor from "@/public/images/vista-outdoor.webp";
 import { fromPriceSen, type Product } from "@/types/catalog";
 import { GardenExperience, type GardenRoom } from "./garden-experience";
 
@@ -25,12 +29,27 @@ import { GardenExperience, type GardenRoom } from "./garden-experience";
 const ROOM_LIMIT = 10;
 
 /**
- * The server half of the garden: the hero's markup, and what is behind each
- * door.
+ * What each arch looks onto, by category slug: a photograph of that part of
+ * the nursery, wide, with its subject in the middle third so that it reads
+ * both through a narrow arch and across the whole stage.
  *
- * A door exists for each category that has a plant in it today, in the order
+ * A category added later has no photograph of its own. Its arch shows the
+ * picture the shop owner gave the category, or failing that its first plant.
+ */
+const VISTAS: Record<string, StaticImageData> = {
+  outdoor: vistaOutdoor,
+  indoor: vistaIndoor,
+  flowering: vistaFlowering,
+  all: vistaAll,
+};
+
+/**
+ * The server half of the garden: the hero's markup, and what is through each
+ * arch.
+ *
+ * An arch exists for each category that has a plant in it today, in the order
  * the shop owner keeps them, and one more for the whole nursery. An empty
- * category has no door: a door that opens on nothing is worse than no door,
+ * category has no arch: a way in that leads to nothing is worse than none,
  * and it appears by itself the day a plant is filed there.
  *
  * Everything a room says is worked out here — names in the reader's language,
@@ -99,10 +118,14 @@ export async function GardenSection({ product }: { product?: Product }) {
         slug: shelf.slug,
         name: shelf.name,
         href: shelf.href,
-        count: t("doorCount", { count: shelf.products.length }),
-        openLabel: t("doorOpen", { name: shelf.name }),
+        count: t("vistaCount", { count: shelf.products.length }),
+        openLabel: t("vistaOpen", { name: shelf.name }),
         seeAll: shelf.seeAll,
-        cover: covers.get(shelf.slug) ?? plants.find((p) => p.image)?.image?.src ?? null,
+        scene:
+          VISTAS[shelf.slug]?.src ??
+          covers.get(shelf.slug) ??
+          plants.find((p) => p.image)?.image?.src ??
+          null,
         plants,
       };
     });
@@ -146,10 +169,10 @@ export async function GardenSection({ product }: { product?: Product }) {
       courtHead={
         <div className="g-court-head">
           <RuledEyebrow className="text-[var(--shop-butter)]" ruleClassName="bg-[var(--shop-butter)]/60">
-            {t("doorsEyebrow")}
+            {t("vistasEyebrow")}
           </RuledEyebrow>
-          <DisplayHeading lead={t("doorsHeading")} accent={t("doorsHeadingAccent")} size="md" />
-          <p className="g-court-lead">{t("doorsLead")}</p>
+          <DisplayHeading lead={t("vistasHeading")} accent={t("vistasHeadingAccent")} size="md" />
+          <p className="g-court-lead">{t("vistasLead")}</p>
         </div>
       }
     >
@@ -189,7 +212,7 @@ export async function GardenSection({ product }: { product?: Product }) {
           <div className="rise-in-lg flex flex-wrap gap-3" style={{ animationDelay: "0.54s" }}>
             {rooms.length > 0 ? (
               <a
-                href="#doors"
+                href="#nursery"
                 data-garden-enter=""
                 className="sheen group inline-flex items-center gap-3 rounded-full bg-[var(--shop-green)] py-2 pl-7 pr-2 text-[15px] font-semibold text-ink-50 transition-colors duration-300 hover:bg-[var(--shop-green-deep)]"
               >

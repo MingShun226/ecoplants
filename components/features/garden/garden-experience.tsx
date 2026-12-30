@@ -4,7 +4,7 @@ import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Sprout } from "lucide-react";
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { preload } from "react-dom";
 import { Link } from "@/i18n/navigation";
 import { lenisStore } from "@/lib/motion/lenis-store";
 import "./garden.css";
@@ -46,8 +47,9 @@ export interface GardenRoom {
   count: string;
   openLabel: string;
   seeAll: string;
-  /** What shows through the doorway. */
-  cover: string | null;
+  /** The photograph of this part of the nursery: seen through the arch, and
+      standing behind the plants once inside. */
+  scene: string | null;
   plants: GardenPlant[];
 }
 
@@ -65,27 +67,69 @@ type Phase = "idle" | "entering" | "open" | "leaving";
 /** How far the photograph is pushed in beyond filling the stage. */
 const ZOOM = 1.24;
 const LEAF_RATIO = 901 / 1152;
-/** Scroll progress at which "Step inside" leaves the visitor: doors settled. */
+/** Scroll progress at which "Step inside" leaves the visitor: arches settled. */
 const DOCK = 0.86;
-const OPEN_CLIP = "inset(0px 0px 0px 0px round 0px 0px 0px 0px)";
+/** Scroll progress from which the arches stand still and can be chosen. */
+const SETTLED = 0.76;
+
+/** How much larger than its arch a view is drawn. The stylesheet's
+    `scale(1.12)` on `.g-vista-view`. */
+const VIEW_ZOOM = 1.12;
+/** Where the scene stops growing with the arch, as a multiple of just covering
+    the stage, and where it comes to rest. The second is the stylesheet's
+    `inset: -8%` on `.g-room-scene`. */
+const HOLD = 1.1;
+const REST = 1.16;
+/** The one request the arch and the room's first picture share, so the room
+    opens on a file the browser already has. */
+const VIEW_SIZES = "(min-width: 768px) 20vw, 62vw";
+/** The scene at the size of the stage. Under a scrim, so it can be light. */
+const FULL = { sizes: "100vw", quality: 60 } as const;
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const within = (v: number, lo: number, hi: number) => (lo > hi ? v : Math.min(hi, Math.max(lo, v)));
 
-interface Origin {
-  t: number;
-  r: number;
-  b: number;
-  l: number;
-  rad: number;
+/** Everything the walk through an arch needs, measured once before it starts. */
+interface Passage {
+  /** The stage. */
+  sw: number;
+  sh: number;
+  /** The arch's centre and size on the stage, and its bottom corners. */
   cx: number;
   cy: number;
+  w: number;
+  h: number;
+  rb: number;
+  /** The arch's centre inside the court's own box: what the court grows about. */
+  ox: number;
+  oy: number;
+  /** How many times its size the arch has to be before it is the whole stage. */
+  grow: number;
+  /** The scene at the size that just covers the stage. */
+  pw: number;
+  ph: number;
+  /** How tall the scene is drawn inside the arch, before the view's own zoom. */
+  ah: number;
 }
-const closedClip = (o: Origin) =>
-  `inset(${o.t}px ${o.r}px ${o.b}px ${o.l}px round ${o.rad}px ${o.rad}px 0px 0px)`;
+
+/**
+ * How large the scene is drawn while the arch is `x` of the way to showing it
+ * at full size. Up to there it grows with the arch, as a thing seen through an
+ * opening does; past it the curve bends over and holds, so the arch goes on
+ * widening around a picture that has already arrived. It never falls below
+ * `min(x, 1)`, which is what keeps the opening filled.
+ */
+function sceneScale(x: number) {
+  const bend = 1 + (HOLD - 1) * 2;
+  if (x <= 1) return x;
+  if (x >= bend) return HOLD;
+  return x - (x - 1) ** 2 / (2 * (bend - 1));
+}
 
 /**
  * The garden: the top of the landing page.
@@ -96,27 +140,30 @@ const closedClip = (o: Origin) =>
  *                nursery path. Scrolling walks through it: the arch opens to
  *                the whole stage, the picture comes closer, and the leaves
  *                around the gate pass on either side.
- *   The court  — one door for each kind of plant the shop has in stock. The
- *                doors arrive out of the depth of the picture as the walk
- *                ends. A door stands ajar under the pointer and opens when it
- *                is chosen.
- *   The room   — the chosen door's plants, one at a time, turned through like
- *                a rack. The chips along the top change room without going
- *                back out.
+ *   The court  — one arch for each kind of plant the shop has in stock, each
+ *                a window onto that part of the nursery. They arrive out of
+ *                the depth of the picture as the walk ends, lean with the
+ *                pointer, and light up when looked at.
+ *   The room   — choosing an arch walks through it: the arch grows until it
+ *                is the whole stage, and the part of the nursery it showed
+ *                is now the place the visitor is standing. Its plants are
+ *                shown one at a time, turned through like a rack. The chips
+ *                along the top change room without going back out.
  *
  * The walk is one number. Scroll position becomes a progress from 0 to 1, and
  * `render` draws the whole scene for that number — clip, camera, leaves,
- * doors — by writing transforms and one clip-path. Nothing in it is laid out
- * again while scrolling.
+ * arches — by writing transforms and one clip-path. Nothing in it is laid out
+ * again while scrolling. Going through an arch is a second number, drawn the
+ * same way by `draw`.
  *
- * The server sends the still version: hero, then the doors as ordinary links
- * to their category pages. With reduced motion that is what stays, and a door
- * simply swaps its row for its room. Otherwise the script sets `data-live`
+ * The server sends the still version: hero, then the arches as ordinary links
+ * to their category pages. With reduced motion that is what stays, and an arch
+ * simply swaps the row for its room. Otherwise the script sets `data-live`
  * before the first paint after hydration and the stylesheet re-stages the same
  * markup (see garden.css).
  *
  * `children` is the hero, rendered on the server; `courtHead` the heading
- * above the doors.
+ * above the arches.
  */
 export function GardenExperience({
   rooms,
@@ -136,8 +183,11 @@ export function GardenExperience({
   const roomElRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<ScrollTrigger | null>(null);
   const live = useRef(false);
-  const origin = useRef<Origin | null>(null);
+  const passage = useRef<Passage | null>(null);
+  const flight = useRef<gsap.core.Timeline | null>(null);
   const returnTo = useRef<string | null>(null);
+  /** Leans the row of arches; set while the stage is live. */
+  const lean = useRef<((x: number, y: number, duration: number) => void) | null>(null);
 
   const [room, setRoom] = useState<string | null>(null);
   const [phase, setPhaseState] = useState<Phase>("idle");
@@ -146,50 +196,157 @@ export function GardenExperience({
     phaseRef.current = next;
     setPhaseState(next);
   }, []);
+  /** Ask for a scene at full size as soon as its arch is pointed at, so the
+      room has its picture by the time it is walked into. The request is the
+      one the room's own <Image> will make, so the browser makes it once. */
+  const warmed = useRef(new Set<string>());
+  const warmUp = useCallback((scene: string | null) => {
+    if (!scene || warmed.current.has(scene)) return;
+    warmed.current.add(scene);
+    const { props } = getImageProps({ src: scene, alt: "", fill: true, ...FULL });
+    preload(props.src, { as: "image", imageSrcSet: props.srcSet, imageSizes: props.sizes });
+  }, []);
 
   const current = rooms.find((r) => r.slug === room) ?? null;
 
-  const doorEl = useCallback(
+  const vistaEl = useCallback(
     (slug: string) =>
-      courtRef.current?.querySelector<HTMLElement>(`.g-door[data-slug="${CSS.escape(slug)}"]`) ??
-      null,
+      courtRef.current?.querySelector<HTMLElement>(
+        `.g-vista[data-slug="${CSS.escape(slug)}"]`,
+      ) ?? null,
     [],
   );
 
-  /** Where a door's opening is on the stage, as a clip-path and a centre. */
-  const measureDoor = useCallback(
-    (slug: string): Origin | null => {
+  /** Where an arch stands, and how far it has to grow to become the stage. */
+  const measure = useCallback(
+    (slug: string): Passage | null => {
       const stage = stageRef.current;
-      const hole = doorEl(slug)?.querySelector(".g-door-hole");
-      if (!stage || !hole) return null;
+      const inner = innerRef.current;
+      const arch = vistaEl(slug)?.querySelector<HTMLElement>(".g-vista-arch");
+      const row = courtRef.current?.querySelector<HTMLElement>(".g-vistas");
+      if (!stage || !inner || !arch || !row) return null;
+      // Measured as it will stand once the row has stopped leaning, which it
+      // is told to do as the walk starts.
+      const leaning = row.style.transform;
+      row.style.transform = "none";
       const s = stage.getBoundingClientRect();
-      const r = hole.getBoundingClientRect();
+      const r = arch.getBoundingClientRect();
+      const b = inner.getBoundingClientRect();
+      row.style.transform = leaning;
+      if (!r.width || !r.height) return null;
+
+      const img = arch.querySelector("img");
+      const ratio =
+        img?.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 16 / 9;
+      const pw = Math.max(s.width, s.height * ratio);
       return {
-        t: r.top - s.top,
-        r: s.right - r.right,
-        b: s.bottom - r.bottom,
-        l: r.left - s.left,
-        rad: r.width / 2,
-        cx: r.left + r.width / 2,
-        cy: r.top + r.height / 2,
+        sw: s.width,
+        sh: s.height,
+        cx: r.left - s.left + r.width / 2,
+        cy: r.top - s.top + r.height / 2,
+        w: r.width,
+        h: r.height,
+        rb: Number.parseFloat(getComputedStyle(arch).borderBottomLeftRadius) || 0,
+        ox: r.left - b.left + r.width / 2,
+        oy: r.top - b.top + r.height / 2,
+        // Wide enough for the stage, and tall enough that the round head of
+        // the arch has passed above it.
+        grow: 1.03 * Math.max(s.width / r.width, s.height / Math.max(1, r.height - r.width)),
+        pw,
+        ph: pw / ratio,
+        ah: Math.max(r.height, r.width / ratio),
       };
     },
-    [doorEl],
+    [vistaEl],
   );
+
+  /**
+   * The walk through an arch, at `e` from 0 (standing in the court) to 1
+   * (standing in the room).
+   *
+   * Three things move, and they are one movement. The court grows about the
+   * arch, the way a wall does as it is approached. The room is clipped to the
+   * arch's outline and so grows with it, until the outline is past every edge
+   * of the stage. And the room's scene starts at exactly the size and place
+   * the arch showed it, grows with the arch until it fills the stage, then
+   * holds while the arch goes on by.
+   */
+  const draw = useCallback((g: Passage, e: number) => {
+    const inner = innerRef.current;
+    const roomEl = roomElRef.current;
+    if (!inner || !roomEl) return;
+    const s = g.grow ** e;
+    const along = (s - 1) / (g.grow - 1);
+    // Sideways the arch reaches the middle as it reaches full size. Upwards
+    // it gets there sooner — by the time it is as tall as the stage.
+    const up = clamp((s - 1) / Math.max(0.001, Math.min(g.grow, g.sh / g.h) - 1));
+    const cx = lerp(g.cx, g.sw / 2, along);
+    const cy = lerp(g.cy, g.sh / 2, up * (2 - up));
+    const w = g.w * s;
+    const h = g.h * s;
+
+    inner.style.transform = `translate3d(${cx - g.cx}px, ${cy - g.cy}px, 0) scale(${s})`;
+    roomEl.style.clipPath = `inset(${cy - h / 2}px ${g.sw - cx - w / 2}px ${g.sh - cy - h / 2}px ${cx - w / 2}px round ${w / 2}px ${w / 2}px ${g.rb * s}px ${g.rb * s}px)`;
+
+    const scene = roomEl.querySelector<HTMLElement>(".g-room-scene");
+    if (scene) {
+      const k = sceneScale((VIEW_ZOOM * s * g.ah) / g.ph) * lerp(1, REST / HOLD, e);
+      const kw = g.pw * k;
+      const kh = g.ph * k;
+      // On the arch's centre, unless that would leave part of the opening
+      // without picture behind it.
+      const px = within(cx, Math.min(g.sw, cx + w / 2) - kw / 2, Math.max(0, cx - w / 2) + kw / 2);
+      const py = within(cy, Math.min(g.sh, cy + h / 2) - kh / 2, Math.max(0, cy - h / 2) + kh / 2);
+      scene.style.transform = `translate3d(${px - g.pw / 2}px, ${py - g.ph / 2}px, 0) scale(${k})`;
+    }
+    const scrim = roomEl.querySelector<HTMLElement>(".g-room-scrim");
+    if (scrim) scrim.style.opacity = String(smooth(clamp((e - 0.28) / 0.6)));
+    // The path behind the court comes a little closer too.
+    const path = root.current?.querySelector<HTMLElement>(".g-clip");
+    if (path) path.style.transform = `scale(${lerp(1, 1.45, e)})`;
+  }, []);
+
+  /** Set the pieces up for `draw`. */
+  const stand = useCallback((g: Passage) => {
+    const inner = innerRef.current;
+    const roomEl = roomElRef.current;
+    if (inner) inner.style.transformOrigin = `${g.ox}px ${g.oy}px`;
+    const scene = roomEl?.querySelector<HTMLElement>(".g-room-scene");
+    if (scene) {
+      scene.style.inset = "0 auto auto 0";
+      scene.style.width = `${g.pw}px`;
+      scene.style.height = `${g.ph}px`;
+    }
+    const path = root.current?.querySelector<HTMLElement>(".g-clip");
+    if (path) path.style.transformOrigin = `${g.cx}px ${g.cy}px`;
+  }, []);
+
+  /** Hand everything `draw` wrote back to the stylesheet. */
+  const release = useCallback(() => {
+    flight.current?.kill();
+    flight.current = null;
+    const inner = innerRef.current;
+    if (inner) inner.style.transform = inner.style.transformOrigin = "";
+    const roomEl = roomElRef.current;
+    if (roomEl) {
+      roomEl.style.clipPath = roomEl.style.opacity = "";
+      roomEl.querySelector<HTMLElement>(".g-room-scene")?.removeAttribute("style");
+      roomEl.querySelector<HTMLElement>(".g-room-scrim")?.removeAttribute("style");
+      roomEl.querySelector<HTMLElement>(".g-room-safe")?.style.removeProperty("opacity");
+    }
+    const path = root.current?.querySelector<HTMLElement>(".g-clip");
+    if (path) path.style.transform = path.style.transformOrigin = "";
+    courtRef.current?.querySelector("[data-settling]")?.removeAttribute("data-settling");
+  }, []);
 
   /** Leave the room at once, with no way back out shown: the visitor has
       scrolled away from the court and the room has nowhere to stand. */
   const closeNow = useCallback(() => {
     if (phaseRef.current === "idle") return;
-    const inner = innerRef.current;
-    if (inner) {
-      gsap.killTweensOf(inner);
-      gsap.set(inner, { clearProps: "transform,opacity,transformOrigin" });
-    }
-    if (roomElRef.current) gsap.killTweensOf(roomElRef.current);
+    release();
     setPhase("idle");
     setRoom(null);
-  }, [setPhase]);
+  }, [release, setPhase]);
   const closeNowRef = useRef(closeNow);
   useEffect(() => {
     closeNowRef.current = closeNow;
@@ -215,10 +372,10 @@ export function GardenExperience({
         const intro = q(".g-intro");
         const court = courtRef.current;
         const head = court?.querySelector<HTMLElement>(".g-court-head") ?? null;
-        const row = court?.querySelector<HTMLElement>(".g-doors") ?? null;
-        const doors = court ? Array.from(court.querySelectorAll<HTMLElement>(".g-door")) : [];
-        // Centre doors first, the outer ones after them.
-        const order = doors.map((_, i) => Math.abs(i - (doors.length - 1) / 2));
+        const row = court?.querySelector<HTMLElement>(".g-vistas") ?? null;
+        const vistas = court ? Array.from(court.querySelectorAll<HTMLElement>(".g-vista")) : [];
+        // The middle arches first, the outer ones after them.
+        const order = vistas.map((_, i) => Math.abs(i - (vistas.length - 1) / 2));
 
         el.dataset.live = "";
         live.current = true;
@@ -323,15 +480,15 @@ export function GardenExperience({
             const a = clamp((p - 0.5) / 0.1);
             court.style.opacity = String(a);
             court.style.visibility = a > 0 ? "visible" : "hidden";
-            court.style.pointerEvents = p > 0.7 ? "" : "none";
+            court.style.pointerEvents = p > SETTLED ? "" : "none";
             if (head) {
               const e = easeOut(clamp((p - 0.5) / 0.18));
               head.style.transform = e < 1 ? `translate3d(0, ${(1 - e) * 40}px, 0)` : "";
             }
-            doors.forEach((door, i) => {
+            vistas.forEach((vista, i) => {
               const e = easeOut(clamp((p - 0.53 - order[i] * 0.022) / 0.2));
-              door.style.opacity = String(e);
-              door.style.transform =
+              vista.style.opacity = String(e);
+              vista.style.transform =
                 e < 1 ? `translate3d(0, ${(1 - e) * 7}%, ${(1 - e) * -900}px)` : "";
             });
             // Walking back out to the gate shuts whatever room was open.
@@ -372,20 +529,30 @@ export function GardenExperience({
         });
         watch.observe(slot);
 
-        // The court leans a few degrees towards the pointer.
+        // The row leans a few degrees towards the pointer, and each view
+        // drifts the other way inside its arch: the picture is further off
+        // than the wall it is seen through.
         let untilt = () => {};
         if (row && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-          const ry = gsap.quickTo(row, "rotationY", { duration: 0.9, ease: "power3.out" });
-          const rx = gsap.quickTo(row, "rotationX", { duration: 0.9, ease: "power3.out" });
+          const tilt = { x: 0, y: 0 };
+          const apply = () => {
+            row.style.transform = `rotateX(${tilt.y * -5}deg) rotateY(${tilt.x * 9}deg)`;
+            row.style.setProperty("--g-px", tilt.x.toFixed(4));
+            row.style.setProperty("--g-py", tilt.y.toFixed(4));
+          };
+          const to = (x: number, y: number, duration: number) =>
+            gsap.to(tilt, { x, y, duration, ease: "power3.out", overwrite: true, onUpdate: apply });
+          lean.current = to;
           const onMove = (e: globalThis.PointerEvent) => {
             if (state.p < 0.6 || phaseRef.current !== "idle") return;
-            ry((e.clientX / window.innerWidth - 0.5) * 9);
-            rx((e.clientY / window.innerHeight - 0.5) * -5);
+            to(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5, 0.9);
           };
           stage.addEventListener("pointermove", onMove, { passive: true });
           untilt = () => {
             stage.removeEventListener("pointermove", onMove);
-            gsap.set(row, { clearProps: "transform" });
+            gsap.killTweensOf(tilt);
+            lean.current = null;
+            row.removeAttribute("style");
           };
         }
 
@@ -397,7 +564,7 @@ export function GardenExperience({
           trigger.current = null;
           live.current = false;
           delete el.dataset.live;
-          for (const node of [clip, photo, leafL, leafR, shade, intro, court, head, ...doors]) {
+          for (const node of [clip, photo, leafL, leafR, shade, intro, court, head, ...vistas]) {
             node?.removeAttribute("style");
           }
         };
@@ -406,7 +573,7 @@ export function GardenExperience({
     { scope: root },
   );
 
-  // --------------------------------------------------- through a door, and back
+  // -------------------------------------------------- through an arch, and back
   const enter = useCallback(
     (slug: string) => {
       if (phaseRef.current !== "idle") return;
@@ -416,11 +583,12 @@ export function GardenExperience({
         setPhase("open");
         return;
       }
-      origin.current = measureDoor(slug);
+      passage.current = measure(slug);
+      lean.current?.(0, 0, 0.3);
       setRoom(slug);
       setPhase("entering");
     },
-    [measureDoor, setPhase],
+    [measure, setPhase],
   );
 
   const leave = useCallback(() => {
@@ -440,83 +608,76 @@ export function GardenExperience({
 
   useLayoutEffect(() => {
     const roomEl = roomElRef.current;
-    const inner = innerRef.current;
-    if (!live.current || !roomEl || !inner) return;
+    if (!live.current || !roomEl) return;
+    const safe = roomEl.querySelector<HTMLElement>(".g-room-safe");
 
     if (phase === "entering") {
-      const o = origin.current;
-      if (!o) {
+      const g = passage.current;
+      if (!g) {
         setPhase("open");
         return;
       }
-      const box = inner.getBoundingClientRect();
+      const at = { e: 0 };
+      stand(g);
+      draw(g, 0);
+      gsap.set(roomEl, { opacity: 0 });
+      gsap.set(safe, { opacity: 0 });
       const tl = gsap.timeline({
         onComplete: () => {
-          gsap.set(inner, { clearProps: "transform,opacity,transformOrigin" });
-          gsap.set(roomEl, { clearProps: "clipPath" });
+          release();
           setPhase("open");
         },
       });
-      // The leaves swing first (that is CSS, on the door); the camera leans
-      // in; then the room comes out through the doorway and takes the stage.
-      tl.fromTo(
-        inner,
-        { scale: 1, opacity: 1, transformOrigin: `${o.cx - box.left}px ${o.cy - box.top}px` },
-        { scale: 1.5, duration: 1.3, ease: "power2.in" },
-        0,
-      )
-        .to(inner, { opacity: 0, duration: 0.5, ease: "power1.in" }, 0.7)
-        .fromTo(
-          roomEl,
-          { clipPath: closedClip(o) },
-          { clipPath: OPEN_CLIP, duration: 1.05, ease: "expo.inOut" },
-          0.25,
-        );
+      flight.current = tl;
+      // The room is laid over the arch while the two still look the same;
+      // from there it is the room that is seen growing. Its plants and its
+      // words come in once there is a room to stand in.
+      tl.to(at, { e: 1, duration: 1.35, ease: "power2.inOut", onUpdate: () => draw(g, at.e) }, 0)
+        .to(roomEl, { opacity: 1, duration: 0.18, ease: "none" }, 0.14)
+        .to(safe, { opacity: 1, duration: 0.55, ease: "power1.out" }, 0.85);
       return () => {
         tl.kill();
       };
     }
 
     if (phase === "leaving") {
-      gsap.set(inner, { clearProps: "transform,opacity,transformOrigin" });
       const slug = returnTo.current;
-      const door = slug ? doorEl(slug) : null;
+      const vista = slug ? vistaEl(slug) : null;
       // On a phone the row scrolls sideways, and the room may have been
-      // changed since: bring the door being returned to into view first.
-      const wrap = door?.closest<HTMLElement>(".g-doors-wrap");
-      const li = door?.parentElement;
+      // changed since: bring the arch being returned to into view first.
+      const wrap = vista?.closest<HTMLElement>(".g-vistas-wrap");
+      const li = vista?.parentElement;
       if (wrap && li && wrap.scrollWidth > wrap.clientWidth) {
         wrap.scrollLeft = li.offsetLeft - (wrap.clientWidth - li.offsetWidth) / 2;
       }
-      const o = slug ? measureDoor(slug) : null;
+      const g = slug ? measure(slug) : null;
       const finish = () => {
-        gsap.set(inner, { clearProps: "transform,opacity,transformOrigin" });
+        release();
         setPhase("idle");
         setRoom(null);
-        door?.focus({ preventScroll: true });
+        vista?.focus({ preventScroll: true });
       };
-      if (!o) {
+      if (!g) {
         finish();
         return;
       }
-      const box = inner.getBoundingClientRect();
+      const at = { e: 1 };
+      stand(g);
+      draw(g, 1);
       const tl = gsap.timeline({ onComplete: finish });
-      tl.fromTo(
-        roomEl,
-        { clipPath: OPEN_CLIP },
-        { clipPath: closedClip(o), duration: 0.85, ease: "power3.inOut" },
-        0,
-      ).fromTo(
-        inner,
-        { scale: 1.5, opacity: 0, transformOrigin: `${o.cx - box.left}px ${o.cy - box.top}px` },
-        { scale: 1, opacity: 1, duration: 1, ease: "power3.out" },
-        0.05,
-      );
+      flight.current = tl;
+      // The same walk, backwards: the plants step aside, the room draws back
+      // into its arch, and the arch's own name returns as the room over it
+      // thins away. Nothing closes; the visitor is simply outside again.
+      tl.to(safe, { opacity: 0, duration: 0.22, ease: "power1.in" }, 0)
+        .to(at, { e: 0, duration: 1.05, ease: "power3.inOut", onUpdate: () => draw(g, at.e) }, 0.05)
+        .call(() => vista?.setAttribute("data-settling", ""), undefined, 0.74)
+        .to(roomEl, { opacity: 0, duration: 0.24, ease: "none" }, 0.86);
       return () => {
         tl.kill();
       };
     }
-  }, [phase, doorEl, measureDoor, setPhase]);
+  }, [phase, draw, measure, release, setPhase, stand, vistaEl]);
 
   // Arriving in a room, the keyboard is put on the way back out.
   useEffect(() => {
@@ -524,7 +685,7 @@ export function GardenExperience({
     roomElRef.current?.querySelector<HTMLElement>(".g-back")?.focus({ preventScroll: true });
   }, [phase]);
 
-  /** "Step inside": walk the page to the doors, at the scene's own pace. */
+  /** "Step inside": walk the page to the arches, at the scene's own pace. */
   const onStageClick = (e: MouseEvent<HTMLElement>) => {
     const link = (e.target as Element).closest("[data-garden-enter]");
     const st = trigger.current;
@@ -532,7 +693,7 @@ export function GardenExperience({
     e.preventDefault();
     const y = st.start + (st.end - st.start) * DOCK;
     const arrive = () =>
-      courtRef.current?.querySelector<HTMLElement>(".g-door")?.focus({ preventScroll: true });
+      courtRef.current?.querySelector<HTMLElement>(".g-vista")?.focus({ preventScroll: true });
     const lenis = lenisStore.current;
     if (lenis) {
       lenis.scrollTo(y, { duration: 2.8, easing: easeInOut, onComplete: arrive });
@@ -550,26 +711,29 @@ export function GardenExperience({
         {rooms.length > 0 ? (
           <div
             ref={courtRef}
-            id="doors"
+            id="nursery"
             className="g-court on-forest"
             data-room={current ? phase : undefined}
           >
             <div ref={innerRef} className="g-court-inner container-page">
               {courtHead}
-              <div className="g-doors-wrap">
-                <ul className="g-doors">
+              <div className="g-vistas-wrap">
+                <ul className="g-vistas" style={{ "--g-n": rooms.length } as CSSProperties}>
                   {rooms.map((r, i) => (
                     <li
                       key={r.slug}
-                      style={{ "--g-turn": i - (rooms.length - 1) / 2 } as CSSProperties}
+                      style={{ "--g-far": Math.abs(i - (rooms.length - 1) / 2) } as CSSProperties}
                     >
                       <Link
                         href={r.href as never}
                         prefetch={false}
-                        className="g-door"
+                        className="g-vista"
                         data-slug={r.slug}
                         data-open={room === r.slug && phase !== "idle" ? "" : undefined}
                         aria-label={`${r.openLabel} (${r.count})`}
+                        onPointerEnter={() => warmUp(r.scene)}
+                        onFocus={() => warmUp(r.scene)}
+                        onTouchStart={() => warmUp(r.scene)}
                         onClick={(e) => {
                           // A modified click still opens the category page in
                           // a new tab, as a link should.
@@ -578,32 +742,33 @@ export function GardenExperience({
                           enter(r.slug);
                         }}
                       >
-                        <span className="g-door-frame">
-                          <span className="g-door-hole">
-                            {r.cover ? (
-                              <Image
-                                src={r.cover}
-                                alt=""
-                                fill
-                                sizes="(min-width: 768px) 14vw, 38vw"
-                                className="g-door-view"
-                              />
-                            ) : null}
-                            <span className="g-door-glow" />
-                            <span className="g-panel g-panel--l">
-                              <i className="g-knob" />
+                        <span className="g-vista-arch">
+                          {r.scene ? (
+                            <Image
+                              src={r.scene}
+                              alt=""
+                              fill
+                              sizes={VIEW_SIZES}
+                              className="g-vista-view"
+                            />
+                          ) : (
+                            <span className="g-vista-empty">
+                              <Sprout className="size-12" strokeWidth={1.2} aria-hidden="true" />
                             </span>
-                            <span className="g-panel g-panel--r">
-                              <i className="g-knob" />
-                            </span>
-                          </span>
+                          )}
+                          <span className="g-vista-veil" />
                         </span>
-                        <span className="g-door-label">
-                          <span className="g-door-num numeric">
+                        <span className="g-vista-label">
+                          <span className="g-vista-num numeric">
                             {String(i + 1).padStart(2, "0")}
                           </span>
-                          <span className="g-door-name">{r.name}</span>
-                          <span className="g-door-count">{r.count}</span>
+                          <span className="g-vista-name">{r.name}</span>
+                          <span className="g-vista-go">
+                            {r.count}
+                            <i>
+                              <ArrowRight className="size-3.5" aria-hidden="true" />
+                            </i>
+                          </span>
                         </span>
                       </Link>
                     </li>
@@ -657,7 +822,7 @@ function RoomView({
   room: GardenRoom;
   rooms: GardenRoom[];
   labels: GardenLabels;
-  /** Coming in through the door: hold the entrances until the room is seen. */
+  /** Coming in through the arch: hold the entrances until the room is seen. */
   arriving: boolean;
   onBack: () => void;
   onSwitch: (slug: string) => void;
@@ -667,6 +832,16 @@ function RoomView({
   const [place, setPlace] = useState({ slug: room.slug, index: 0 });
   if (place.slug !== room.slug) setPlace({ slug: room.slug, index: 0 });
   const active = place.slug === room.slug ? place.index : 0;
+
+  // The scene behind the plants, and the one it replaced: changing room lays
+  // the new one over the old instead of cutting to it.
+  const [scenes, setScenes] = useState<{ slug: string; top: string | null; under: string | null }>(
+    { slug: room.slug, top: room.scene, under: null },
+  );
+  if (scenes.slug !== room.slug) {
+    setScenes({ slug: room.slug, top: room.scene, under: scenes.top });
+  }
+  const [ready, setReady] = useState<string | null>(null);
 
   const [drag, setDrag] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -720,7 +895,7 @@ function RoomView({
     else if (e.key === "ArrowLeft") go(active - 1);
   };
 
-  const hold = arriving ? 0.55 : 0;
+  const hold = arriving ? 0.85 : 0;
 
   return (
     <div
@@ -730,6 +905,40 @@ function RoomView({
       aria-label={room.name}
       onKeyDown={onKeyDown}
     >
+      <div className="g-room-scene" aria-hidden="true">
+        {scenes.under ? (
+          <Image
+            key={`under:${scenes.under}`}
+            src={scenes.under}
+            alt=""
+            fill
+            {...FULL}
+            className="g-room-photo"
+          />
+        ) : null}
+        {room.scene ? (
+          <div
+            key={room.slug}
+            className={scenes.under ? "g-room-layer g-room-layer--in" : "g-room-layer"}
+          >
+            {/* The arch's own file first, which the browser already has; the
+                full-size one over it when it lands. */}
+            <Image src={room.scene} alt="" fill sizes={VIEW_SIZES} className="g-room-photo" />
+            <Image
+              src={room.scene}
+              alt=""
+              fill
+              {...FULL}
+              loading="eager"
+              className="g-room-photo g-room-photo--full"
+              data-ready={ready === room.scene || undefined}
+              onLoad={() => setReady(room.scene)}
+            />
+          </div>
+        ) : null}
+      </div>
+      <div className="g-room-scrim" aria-hidden="true" />
+
       <div className="g-room-safe container-page">
         <div className="g-room-bar">
           <button type="button" className="g-back" onClick={onBack}>

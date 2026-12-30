@@ -31,9 +31,9 @@ import macroWide from "@/public/images/macro-wide.webp";
  * Seven movements, each with one job and one piece of motion:
  *
  *   1. The garden   — what the shop is, and the way in. The hero is a gate:
- *                     scrolling walks through it to a courtyard of doors, one
- *                     for each kind of plant, and each door opens on a room
- *                     where its plants are shown one at a time.
+ *                     scrolling walks through it to a court of arches, one
+ *                     for each kind of plant, and each arch is walked through
+ *                     into a room where its plants are shown one at a time.
  *   2. Claims       — the three promises, passing by as a marquee.
  *   3. Statement    — why this shop is different, inked in as it is read,
  *                     beside the plants themselves.

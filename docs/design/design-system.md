@@ -314,7 +314,7 @@ job, and each rests in its finished state on the server, so no JavaScript and
 
 | Piece | Where | How |
 |---|---|---|
-| The walk through the gate, the doors, the rooms | Home, top | [GardenExperience](../../components/features/garden/garden-experience.tsx) — see below |
+| The walk through the gate, the arches, the rooms | Home, top | [GardenExperience](../../components/features/garden/garden-experience.tsx) — see below |
 | A close-up backed away from until it is one of three | Home, close-ups | [ZoomOut](../../components/motion/zoom-out.tsx) |
 | Headline lines rising from a mask | Home hero, `PageIntro` | CSS `.line-mask` / `.line-rise` |
 | Photograph settling | `PageIntro` | CSS `.settle-in` |
@@ -344,35 +344,51 @@ Rules:
 #### The garden
 
 The top of the home page is one scene in three places: a **gate** (the hero —
-copy beside an arched view down the nursery path), a **court** (one door per
-category that has a plant in it, plus one for the whole nursery), and a
-**room** behind each door, where its plants are shown one at a time.
+copy beside an arched view down the nursery path), a **court** (one arch per
+category that has a plant in it, plus one for the whole nursery — each a
+window onto a photograph of that part of the nursery), and a **room** through
+each arch, where its plants are shown one at a time in front of that same
+photograph.
 
 - **One number drives the walk.** Scroll position becomes a progress from 0
   to 1 and `render(p)` draws the whole scene for it: the arch's clip, the
-  camera, the leaves either side, the doors arriving out of the depth. It
+  camera, the leaves either side, the arches arriving out of the depth. It
   writes transforms, opacity and one `clip-path`, and nothing is laid out
   again while scrolling. Change the timing in `render`, not in CSS.
 - **Two layouts, one markup.** The server sends the still layout: a hero, then
-  the doors as ordinary links to their category pages. That is what reduced
+  the arches as ordinary links to their category pages. That is what reduced
   motion and no JavaScript keep. Script sets `data-live` before the first
   paint after hydration and [garden.css](../../components/features/garden/garden.css)
   re-stages the same elements as a pinned stage. At scroll zero the two paint
   the same picture; keep it that way when changing either.
-- **The depth is real 3D, in CSS.** Door leaves are hinged with
-  `transform-origin` and swing in their own `perspective`; the court and
-  the rack of plants each have one. No WebGL: the scene costs no extra
-  JavaScript library and one photograph.
+- **Going through an arch is a second number**, drawn by `draw(g, e)` the
+  same way. The court grows about the chosen arch; the room is clipped to the
+  arch's outline and grows with it until the outline is past every edge of
+  the stage; and the room's photograph starts at exactly the size and place
+  the arch showed it, so there is no cut — the arch simply becomes the room.
+  Going back is the same number run backwards. Nothing opens and nothing
+  closes. Three constants are shared with the stylesheet and must change
+  together: `VIEW_ZOOM` (`scale(1.12)` on `.g-vista-view`), `REST`
+  (`inset: -8%` on `.g-room-scene`) and `VIEW_SIZES`.
+- **An arch is never moved or resized on hover.** Its box is what the walk
+  measures; hover changes light, the hairline around it and the others'
+  brightness, all of which are paint.
+- **The depth is real 3D, in CSS.** The row of arches leans with the pointer
+  in its own `perspective` while each view drifts the other way inside its
+  arch, and the rack of plants has a perspective of its own. No WebGL: the
+  scene costs no extra JavaScript library.
 - **The picture is laid out at its largest and only scaled down**, so it is
   sharp through the whole push-in. The same goes for `ZoomOut`.
 - **The stage is as tall as the largest viewport** (`lvh`) and its contents
   sit in the smallest (`svh`), so a phone's address bar sliding away neither
   resizes the scene nor leaves a strip under it.
-- A door with nothing behind it is not drawn. It appears by itself when a
-  plant is filed under that category.
-- The keyboard works throughout: "Step inside" walks to the doors and focuses
-  the first; Enter opens it; arrow keys turn the rack; Escape goes back out
-  and returns focus to the door.
+- An arch with nothing through it is not drawn. It appears by itself when a
+  plant is filed under that category. A category with no photograph of its
+  own in `VISTAS` ([garden-section.tsx](../../components/features/garden/garden-section.tsx))
+  shows the category's cover picture, or its first plant.
+- The keyboard works throughout: "Step inside" walks to the arches and focuses
+  the first; Enter goes through it; arrow keys turn the rack; Escape goes back
+  out and returns focus to the arch.
 
 ### Photography in use
 
@@ -388,6 +404,7 @@ ratio and nothing else changes.
 | `home-pick.webp` (4:5) | Step 1 |
 | `auth-nursery.webp` (3:4) | Sign-in panel |
 | `home-delivery.webp` (4:3) | Step 3, guarantee banner |
+| `vista-outdoor.webp`, `vista-indoor.webp`, `vista-flowering.webp`, `vista-all.webp` (16:9) | What each arch in the garden looks onto, by category slug. Wide, with the subject in the middle third: the arch shows only that third, the room shows all of it. |
 | `macro-wide.webp` (16:9) | The close-up that fills the screen on the home page. Sharpest at its centre. |
 | `macro-thuja.webp`, `macro-bougainvillea.webp`, `macro-monstera.webp` (3:4) | Beside it on the home page; the plant finder's panel |
 | `home-interior.webp` (1:1) | Plant finder |

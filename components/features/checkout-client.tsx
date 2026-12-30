@@ -2,11 +2,14 @@
 
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CreditCard,
   Landmark,
+  Lock,
   QrCode,
   ShieldCheck,
+  ShoppingBag,
   Truck,
   Wallet,
 } from "lucide-react";
@@ -70,6 +73,7 @@ export function CheckoutClient({
   const ta = useTranslations("actions");
   const ts = useTranslations("shipping");
   const tg = useTranslations("guarantee");
+  const tAccount = useTranslations("account");
   const tSize = useTranslations("sizes");
   const format = useFormatter();
   const locale = useLocale() as Locale;
@@ -112,20 +116,41 @@ export function CheckoutClient({
   const shippingSen =
     subtotalSen >= settings.freeShippingThresholdSen ? 0 : settings.standardShippingSen;
   const totalSen = subtotalSen + shippingSen;
+  const plantCount = lines.reduce((sum, line) => sum + line.qty, 0);
+  const toFreeSen = Math.max(0, settings.freeShippingThresholdSen - subtotalSen);
+  // How far the basket is toward free delivery, for the bar in the summary.
+  const freeProgress =
+    settings.freeShippingThresholdSen > 0
+      ? Math.min(1, subtotalSen / settings.freeShippingThresholdSen)
+      : 1;
 
   if (lines.length === 0) {
     return (
-      <div className="container-narrow section-y text-center">
-        <DisplayHeading as="h1" lead={tc("emptyTitle")} size="sm" />
-        <p className="mx-auto mt-4 max-w-sm text-[15px] leading-relaxed text-text-secondary">
-          {tc("emptyBody")}
-        </p>
-        <Button asChild size="lg" className="mt-10 px-7">
-          <Link href="/plants">{ta("shopPlants")}</Link>
-        </Button>
+      <div className="container-page pb-[var(--spacing-section)] pt-6 md:pt-10">
+        <div className="mx-auto flex max-w-xl flex-col items-center rounded-[1.75rem] border border-border-subtle bg-surface px-7 py-14 text-center md:py-20">
+          <span className="flex size-14 items-center justify-center rounded-full bg-[var(--shop-sage)] text-[var(--shop-green-deep)]">
+            <ShoppingBag className="size-6" aria-hidden="true" />
+          </span>
+          <DisplayHeading as="h1" lead={tc("emptyTitle")} size="sm" className="mt-7" />
+          <p className="mt-4 max-w-sm text-[15.5px] leading-relaxed text-text-secondary">
+            {tc("emptyBody")}
+          </p>
+          <div className="mt-9 flex flex-wrap justify-center gap-3">
+            <Button asChild size="lg">
+              <Link href="/plants">{ta("shopPlants")}</Link>
+            </Button>
+            <Button asChild size="lg" variant="outline">
+              <Link href="/quiz">{ta("takeQuiz")}</Link>
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
+
+  // Where this page sits in the purchase. Only the first is ever current here;
+  // the other two are shown so the length of the road is visible from its start.
+  const steps = [t("stepDetails"), t("stepPayment"), t("stepDone")];
 
   return (
     <form
@@ -187,20 +212,58 @@ export function CheckoutClient({
           router.push(`/pay/${result.orderId}?method=${payment}`);
         });
       }}
-      className="container-page section-y pt-8 md:pt-12"
+      className="container-page pb-[var(--spacing-section)] pt-6 md:pt-9"
     >
+      {/* ----------------------------------------------------------- header */}
       <Link
         href="/plants"
-        className="inline-flex items-center gap-2 text-[13px] text-text-tertiary transition-colors hover:text-text-primary"
+        className="group inline-flex items-center gap-2 text-[13px] font-medium text-text-tertiary transition-colors hover:text-text-primary"
       >
-        <ArrowLeft className="size-3.5" aria-hidden="true" />
+        <ArrowLeft
+          className="size-3.5 transition-transform duration-300 ease-refined group-hover:-translate-x-0.5"
+          aria-hidden="true"
+        />
         {t("keepShopping")}
       </Link>
 
-      <DisplayHeading as="h1" lead={t("title")} size="sm" className="mt-5" />
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+        <DisplayHeading as="h1" lead={t("title")} size="md" />
 
-      <div className="mt-12 grid gap-14 lg:grid-cols-[1fr_23rem] lg:gap-20">
-        <div className="space-y-14">
+        <ol aria-label={t("stepsLabel")} className="flex items-center gap-2.5 text-[13px] sm:gap-3.5">
+          {steps.map((label, i) => (
+            <li
+              key={label}
+              aria-current={i === 0 ? "step" : undefined}
+              className="flex items-center gap-2.5 sm:gap-3.5"
+            >
+              {i > 0 ? <span aria-hidden="true" className="h-px w-5 bg-border-default sm:w-9" /> : null}
+              <span
+                className={cn(
+                  "numeric flex size-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold",
+                  i === 0
+                    ? "bg-[var(--shop-green)] text-ink-50"
+                    : "border border-border-default text-text-tertiary",
+                )}
+              >
+                {i + 1}
+              </span>
+              {/* On a phone only the current step is named; three labels do not
+                  fit beside three numbers at 390px. */}
+              <span
+                className={cn(
+                  "font-medium",
+                  i === 0 ? "text-text-primary" : "hidden text-text-tertiary sm:inline",
+                )}
+              >
+                {label}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="mt-8 grid grid-cols-1 gap-6 md:mt-10 lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-8 xl:gap-12">
+        <div className="flex flex-col gap-5 md:gap-6">
           <Section step={1} title={t("contactHeading")} lead={t("contactLead")}>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field
@@ -230,24 +293,31 @@ export function CheckoutClient({
 
             {/* Guests only — a signed-in customer has one already. */}
             {isGuest ? (
-              <div className="mt-6 rounded-lg border border-border-subtle bg-surface-sunken px-5 py-4">
-                <label className="flex cursor-pointer items-start gap-3">
+              <div
+                className={cn(
+                  "mt-6 rounded-2xl border px-5 py-4 transition-colors duration-300",
+                  wantsAccount
+                    ? "border-[var(--shop-green)] bg-leaf-50"
+                    : "border-border-subtle bg-surface-sunken",
+                )}
+              >
+                <label className="flex cursor-pointer items-start gap-3.5">
                   <input
                     type="checkbox"
                     checked={wantsAccount}
                     onChange={(e) => setWantsAccount(e.target.checked)}
-                    className="mt-0.5 size-4 shrink-0 accent-clay-600"
+                    className="mt-0.5 size-[1.125rem] shrink-0 accent-[var(--shop-green)]"
                   />
                   <span>
-                    <span className="block text-sm">{t("createAccount")}</span>
-                    <span className="mt-0.5 block text-[12px] leading-relaxed text-text-secondary">
+                    <span className="block text-[14.5px] font-semibold">{t("createAccount")}</span>
+                    <span className="mt-1 block text-[13px] leading-relaxed text-text-secondary">
                       {t("createAccountLead")}
                     </span>
                   </span>
                 </label>
 
                 {wantsAccount ? (
-                  <div className="mt-4 max-w-sm">
+                  <div className="rise-in mt-5 max-w-sm">
                     <Field
                       id="account-password"
                       label={t("choosePassword")}
@@ -258,7 +328,7 @@ export function CheckoutClient({
                       onChange={(e) => setPassword(e.target.value)}
                       required
                     />
-                    <p className="mt-2 text-[11px] leading-relaxed text-text-tertiary">
+                    <p className="mt-2 text-xs leading-relaxed text-text-tertiary">
                       {t("passwordHint")}
                     </p>
                   </div>
@@ -313,7 +383,7 @@ export function CheckoutClient({
               <div className="flex flex-col gap-2 sm:col-span-2">
                 <Label htmlFor="state">{t("state")}</Label>
                 <Select value={state} onValueChange={setState}>
-                  <SelectTrigger id="state" className="w-full rounded-sm">
+                  <SelectTrigger id="state">
                     <SelectValue placeholder={t("statePlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -329,13 +399,14 @@ export function CheckoutClient({
 
             {/* Coverage is stated plainly rather than enforced after the fact:
                 the state list only contains places we actually deliver to. */}
-            <p className="mt-6 text-sm leading-relaxed text-text-secondary">
+            <p className="mt-6 flex gap-3 rounded-2xl bg-surface-sunken px-5 py-4 text-[13.5px] leading-relaxed text-text-secondary">
+              <Truck className="mt-0.5 size-4 shrink-0 text-[var(--shop-green)]" aria-hidden="true" />
               {ts("peninsular")}
             </p>
           </Section>
 
           <Section step={3} title={t("paymentHeading")} lead={t("paymentLead")}>
-            <div className="grid gap-px overflow-hidden rounded-xl border border-border-subtle bg-border-subtle sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               {PAYMENT_METHODS.map(({ value, Icon, descKey }) => {
                 const selected = payment === value;
                 return (
@@ -345,67 +416,88 @@ export function CheckoutClient({
                     onClick={() => setPayment(value)}
                     aria-pressed={selected}
                     className={cn(
-                      "flex items-start gap-3.5 p-5 text-left transition-colors",
-                      selected ? "bg-leaf-50" : "bg-surface hover:bg-surface-sunken",
+                      "flex items-start gap-3.5 rounded-[1.125rem] border p-4 text-left transition-[border-color,background-color,box-shadow] duration-300 ease-refined",
+                      selected
+                        ? "border-[var(--shop-green)] bg-leaf-50 shadow-[0_0_0_4px_color-mix(in_oklch,var(--shop-green)_14%,transparent)]"
+                        : "border-border-subtle bg-surface hover:border-border-strong",
                     )}
                   >
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
-                        selected ? "border-ink-950 bg-ink-950 text-ink-50" : "border-border-strong",
+                        "flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-300",
+                        selected
+                          ? "bg-[var(--shop-green)] text-ink-50"
+                          : "bg-surface-sunken text-text-secondary",
                       )}
                     >
-                      {selected ? <Check className="size-2.5" strokeWidth={4} /> : null}
+                      <Icon className="size-[18px]" />
                     </span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        <Icon className="size-4 text-clay-600" aria-hidden="true" />
-                        {t(value)}
-                      </span>
-                      <span className="mt-1 block text-[13px] leading-relaxed text-text-secondary">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14.5px] font-semibold">{t(value)}</span>
+                      <span className="mt-0.5 block text-[13px] leading-relaxed text-text-secondary">
                         {t(descKey)}
                       </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors duration-300",
+                        selected
+                          ? "border-[var(--shop-green)] bg-[var(--shop-green)] text-ink-50"
+                          : "border-border-strong",
+                      )}
+                    >
+                      {selected ? <Check className="size-3" strokeWidth={3.5} /> : null}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            <p className="mt-5 text-xs leading-relaxed text-text-tertiary">
+            <p className="mt-5 flex gap-2.5 text-[12.5px] leading-relaxed text-text-tertiary">
+              <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               {t("gatewayNotice")}
             </p>
           </Section>
         </div>
 
         {/* --- order summary -------------------------------------------- */}
-        <aside className="lg:sticky lg:top-32 lg:self-start">
-          <div className="rounded-xl border border-border-subtle bg-surface">
-            <h2 className="border-b border-border-subtle px-6 py-4 font-display text-lg">
-              {tc("summary")}
-            </h2>
+        {/* The one dark object on the page. Everything to its left is a
+            question; this is the answer being built — what is being bought,
+            what it costs, and the button that commits to it. */}
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <div className="on-forest overflow-hidden rounded-[1.75rem]">
+            <div className="flex items-baseline justify-between gap-4 px-6 pt-6 md:px-7 md:pt-7">
+              <h2 className="text-xl">{tc("summary")}</h2>
+              <p className="text-[13px] text-text-tertiary">
+                {tAccount("orderItems", { count: plantCount })}
+              </p>
+            </div>
 
-            <ul className="max-h-72 overflow-y-auto">
+            <ul className="mt-4 max-h-[19rem] overflow-y-auto px-6 md:px-7">
               {lines.map((line) => {
                 const tr = line.product.t[locale];
                 return (
                   <li
                     key={line.variant.id}
-                    className="flex items-center gap-4 border-b border-border-subtle px-6 py-4"
+                    className="flex items-center gap-4 border-b border-border-subtle py-3.5 last:border-b-0"
                   >
-                    <span className="relative size-14 shrink-0 overflow-hidden rounded-md bg-surface-sunken">
-                      <PlantImage product={line.product} sizes="56px" />
-                      <span className="numeric absolute -right-1 -top-1 flex size-4.5 items-center justify-center rounded-full bg-ink-950 text-[10px] text-ink-50">
+                    <span className="relative shrink-0">
+                      <span className="relative block size-16 overflow-hidden rounded-xl bg-surface">
+                        <PlantImage product={line.product} sizes="64px" />
+                      </span>
+                      <span className="numeric absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-[var(--shop-butter)] text-[11px] font-semibold text-[var(--shop-forest)]">
                         {line.qty}
                       </span>
                     </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[14px]">{tr.name}</span>
-                      <span className="text-[10.5px] uppercase tracking-[0.14em] text-text-tertiary">
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-[15px] font-medium">{tr.name}</span>
+                      <span className="text-[12px] text-text-tertiary">
                         {tSize(line.variant.sizeKey)}
                       </span>
                     </span>
-                    <span className="numeric shrink-0 text-sm">
+                    <span className="numeric shrink-0 text-[14.5px] font-medium">
                       {money(line.variant.priceSen * line.qty)}
                     </span>
                   </li>
@@ -413,7 +505,31 @@ export function CheckoutClient({
               })}
             </ul>
 
-            <dl className="space-y-3.5 px-6 py-5 text-sm">
+            {/* How close the basket is to free delivery — the one number here
+                a shopper can still change. */}
+            <div className="mx-6 mt-2 rounded-2xl bg-surface px-4 py-3.5 md:mx-7">
+              <p className="flex items-center gap-2.5 text-[13px] leading-snug text-text-secondary">
+                <Truck className="size-4 shrink-0 text-[var(--shop-butter)]" aria-hidden="true" />
+                {toFreeSen === 0
+                  ? tc("freeShippingReached")
+                  : tc("freeShippingRemaining", { amount: money(toFreeSen) })}
+              </p>
+              <div
+                className="mt-3 h-1 overflow-hidden rounded-full bg-ink-50/15"
+                role="progressbar"
+                aria-label={tc("freeShippingProgress")}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(freeProgress * 100)}
+              >
+                <div
+                  className="h-full origin-left rounded-full bg-[var(--shop-butter)] transition-transform duration-700 ease-refined"
+                  style={{ transform: `scaleX(${freeProgress})` }}
+                />
+              </div>
+            </div>
+
+            <dl className="space-y-3 px-6 pt-6 text-[14.5px] md:px-7">
               <div className="flex justify-between">
                 <dt className="text-text-secondary">{tc("subtotal")}</dt>
                 <dd className="numeric">{money(subtotalSen)}</dd>
@@ -425,16 +541,18 @@ export function CheckoutClient({
                 </dd>
               </div>
               <div className="flex items-baseline justify-between border-t border-border-subtle pt-4">
-                <dt className="font-medium">{tc("total")}</dt>
-                <dd className="numeric font-display text-xl">{money(totalSen)}</dd>
+                <dt className="text-[15px] font-semibold">{tc("total")}</dt>
+                <dd className="numeric font-display text-[1.75rem] leading-none text-[var(--shop-butter)]">
+                  {money(totalSen)}
+                </dd>
               </div>
             </dl>
 
-            <div className="px-6 pb-6">
+            <div className="px-6 pb-6 pt-6 md:px-7 md:pb-7">
               {error ? (
                 <p
                   role="alert"
-                  className="mb-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-[13px] leading-relaxed"
+                  className="mb-4 rounded-xl border border-[var(--shop-butter)]/45 bg-ink-50/10 px-4 py-3 text-[13.5px] leading-relaxed text-ink-50"
                 >
                   {error}
                 </p>
@@ -442,23 +560,32 @@ export function CheckoutClient({
               <Button
                 type="submit"
                 size="lg"
-                className="w-full"
+                className="group w-full bg-ink-50 text-[var(--shop-forest)] hover:bg-[var(--shop-butter)]"
                 disabled={pending}
               >
                 {pending ? t("placingOrder") : t("placeOrder")}
+                {pending ? null : (
+                  <ArrowRight
+                    className="size-4 transition-transform duration-300 ease-refined group-hover:translate-x-1"
+                    aria-hidden="true"
+                  />
+                )}
               </Button>
-              <p className="mt-3 text-center text-[11px] leading-relaxed text-text-tertiary">
+              <p className="mt-3 text-center text-[12px] leading-relaxed text-text-tertiary">
                 {t("submitNotice")}
               </p>
             </div>
 
-            <ul className="space-y-3 border-t border-border-subtle px-6 py-5 text-xs">
-              <li className="flex gap-2.5 text-text-secondary">
-                <ShieldCheck className="mt-px size-4 shrink-0 text-clay-600" aria-hidden="true" />
+            <ul className="space-y-3 border-t border-border-subtle px-6 py-5 text-[13px] md:px-7">
+              <li className="flex gap-3 text-text-secondary">
+                <ShieldCheck
+                  className="mt-px size-4 shrink-0 text-[var(--shop-butter)]"
+                  aria-hidden="true"
+                />
                 {tg("headline", { days: settings.guaranteeDays })}
               </li>
-              <li className="flex gap-2.5 text-text-secondary">
-                <Truck className="mt-px size-4 shrink-0 text-clay-600" aria-hidden="true" />
+              <li className="flex gap-3 text-text-secondary">
+                <Truck className="mt-px size-4 shrink-0 text-[var(--shop-butter)]" aria-hidden="true" />
                 {ts("freeOver", {
                   amount: format.number(
                     toMajor(settings.freeShippingThresholdSen),
@@ -474,6 +601,7 @@ export function CheckoutClient({
   );
 }
 
+/** One question the form asks, as a card with its number. */
 function Section({
   step,
   title,
@@ -486,12 +614,17 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section>
-      <div className="flex items-baseline gap-4 border-b border-border-subtle pb-4">
-        <span className="numeric font-display text-2xl leading-none text-clay-500">{step}</span>
+    <section className="rounded-[1.5rem] border border-border-subtle bg-surface p-5 sm:p-7 md:p-9">
+      <div className="flex items-center gap-4">
+        <span
+          aria-hidden="true"
+          className="numeric flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--shop-sage)] font-display text-[15px] text-[var(--shop-green-deep)]"
+        >
+          {step}
+        </span>
         <div>
-          <h2 className="font-display text-xl">{title}</h2>
-          {lead ? <p className="mt-1 text-sm text-text-secondary">{lead}</p> : null}
+          <h2 className="text-xl leading-tight">{title}</h2>
+          {lead ? <p className="mt-0.5 text-[13.5px] text-text-secondary">{lead}</p> : null}
         </div>
       </div>
       <div className="mt-7">{children}</div>
@@ -508,7 +641,7 @@ function Field({
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={id} className="rounded-sm" {...props} />
+      <Input id={id} name={id} {...props} />
       {hint ? <p className="text-xs text-text-tertiary">{hint}</p> : null}
     </div>
   );

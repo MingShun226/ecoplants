@@ -3,7 +3,6 @@
 import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
 import { formatPhoneInput, normalisePhone } from "@/lib/account/phone";
-import { cn } from "@/lib/utils";
 
 /**
  * The Malaysian mobile number field.
@@ -20,7 +19,7 @@ import { cn } from "@/lib/utils";
  *    or `11-1234 5678` for the prefixes that carry an extra digit.
  *  - A leading zero typed out of habit is absorbed rather than rejected.
  *
- * The border turns leaf-green once the number is complete. That is the only
+ * The border turns green once the number is complete. That is the only
  * feedback the field gives, and it says nothing at all to someone who is still
  * halfway through typing.
  */
@@ -52,11 +51,11 @@ export function PhoneField({
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label ?? t("phone")}</Label>
 
+      {/* `field-shell` is the shop's field chrome (globals.css): the same height,
+          corner and green focus ring as every other input on the storefront. */}
       <div
-        className={cn(
-          "flex items-stretch overflow-hidden rounded-sm border bg-surface transition-colors",
-          complete ? "border-leaf-700" : "border-border-default focus-within:border-border-strong",
-        )}
+        className="field-shell flex items-stretch overflow-hidden"
+        data-complete={complete ? "" : undefined}
       >
         {/* `text-base md:text-sm` on the field is not a size preference — it is
             the same rule `components/ui/input.tsx` follows. iOS Safari zooms the
@@ -64,7 +63,7 @@ export function PhoneField({
             out, so a 14px input here left every phone user stranded at 1.3x on
             the login, signup and checkout screens. The prefix tracks the field
             so the two stay on one baseline. */}
-        <span className="numeric flex select-none items-center border-r border-border-default bg-surface-sunken px-3.5 text-base text-text-secondary md:text-sm">
+        <span className="numeric flex select-none items-center border-r border-border-default bg-surface-sunken px-4 text-base font-medium text-text-secondary md:text-[15px]">
           +60
         </span>
         <input
@@ -79,7 +78,7 @@ export function PhoneField({
           onChange={(e) => onChange(formatPhoneInput(e.target.value))}
           placeholder="12-345 6789"
           aria-describedby={hintId}
-          className="numeric h-10 w-full min-w-0 bg-transparent px-3.5 text-base outline-none placeholder:text-text-tertiary md:text-sm"
+          className="numeric h-full w-full min-w-0 bg-transparent px-4 text-base outline-none placeholder:text-text-tertiary md:text-[15px]"
         />
       </div>
 

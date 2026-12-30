@@ -1,8 +1,10 @@
+import { Info } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { SignUpForm } from "@/components/features/auth-forms";
 import { getSessionCustomer } from "@/lib/account/session";
 import { redirect } from "@/i18n/navigation";
+import { pageAlternates } from "@/lib/seo/alternates";
 
 export async function generateMetadata({
   params,
@@ -11,7 +13,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "account" });
-  return { title: t("signUpTitle") };
+  return { title: t("signUpTitle"), alternates: pageAlternates(locale, "/signup") };
 }
 
 export default async function SignUpPage({
@@ -28,16 +30,15 @@ export default async function SignUpPage({
 
   return (
     <div>
-      <h1 className="font-display text-display-sm leading-[1.04]">{t("signUpTitle")}</h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">{t("signUpLead")}</p>
+      <h1 className="text-[clamp(2rem,1.5rem+1.6vw,2.625rem)] leading-[1.05]">{t("signUpTitle")}</h1>
+      <p className="mt-3 text-[15.5px] leading-relaxed text-text-secondary">{t("signUpLead")}</p>
 
-      <div className="mt-7">
+      <div className="mt-8">
         <SignUpForm />
       </div>
 
-      {/* Said plainly rather than discovered later: a new account starts empty
-          even for someone who has ordered here before. */}
-      <p className="mt-7 rounded-lg bg-surface-sunken px-5 py-4 text-[13px] leading-relaxed text-text-secondary">
+      <p className="mt-8 flex gap-3 rounded-2xl border border-border-subtle bg-surface-sunken px-5 py-4 text-[13px] leading-relaxed text-text-secondary">
+        <Info className="mt-0.5 size-4 shrink-0 text-[var(--shop-green)]" aria-hidden="true" />
         {t("unverifiedNote")}
       </p>
     </div>

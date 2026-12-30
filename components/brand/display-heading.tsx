@@ -1,14 +1,12 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Roman set against italic inside a single heading — "Plants that *actually
- * live here*".
+ * Two voices inside a single heading — "Plants that *actually live here*".
  *
- * The move works because the italic is the same family, not a second face: the
- * reader registers a change in voice rather than a change in typeface. It only
- * holds if the italic is a true drawn italic (Fraunces' is) and not a slanted
- * roman, which is why the display face was chosen for its italic as much as its
- * roman.
+ * The lead is the heading face; the accent is the italic serif drawn as its
+ * companion, in terracotta (`.display-accent` in globals.css). The reader
+ * registers a change of voice rather than a second typeface, which only holds
+ * because the italic is a true drawn one and the two were designed together.
  *
  * The accent renders in a `<span>` rather than `<em>` — this is typographic
  * emphasis for the eye, not semantic stress, and `<em>` would make a screen
@@ -24,7 +22,8 @@ export function DisplayHeading({
 }: {
   lead: string;
   accent?: string;
-  as?: "h1" | "h2" | "h3";
+  /** `p` for display type that is not a heading in the document outline. */
+  as?: "h1" | "h2" | "h3" | "p";
   size?: "sm" | "md" | "lg" | "xl";
   className?: string;
   accentClassName?: string;
